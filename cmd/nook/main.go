@@ -1,0 +1,135 @@
+// Command nook is the single server binary.
+// With no arguments it serves HTTP. `nook healthcheck` probes the local
+// /healthz endpoint and is what the image HEALTHCHECK runs.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/anpoltanov/nook/internal/config"
+	"github.com/anpoltanov/nook/internal/httpapi"
+	"github.com/anpoltanov/nook/internal/store/sqlite"
+	"github.com/anpoltanov/nook/web"
+)
+
+const usage = `usage: nook [serve|healthcheck]
+
+  serve         start the HTTP server (default)
+  healthcheck   exit 0 when local GET /healthz returns 200
+`
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "nook: %v\n", err)
+		os.Exit(1)
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	slog.SetDefault(log)
+
+	args := os.Args[1:]
+	cmd := "serve"
+	if len(args) > 0 {
+		cmd = args[0]
+		args = args[1:]
+	}
+	if len(args) > 0 {
+		fmt.Fprintf(os.Stderr, "nook: %s: unexpected argument %q\n%s", cmd, args[0], usage)
+		os.Exit(2)
+	}
+
+	var runErr error
+	switch cmd {
+	case "serve":
+		runErr = serve(log, cfg)
+	case "healthcheck":
+		runErr = healthcheck(cfg)
+	case "help", "-h", "--help":
+		fmt.Fprint(os.Stdout, usage)
+		return
+	default:
+		fmt.Fprintf(os.Stderr, "nook: unknown command %q\n%s", cmd, usage)
+		os.Exit(2)
+	}
+	if runErr != nil {
+		log.Error("stopped", "err", runErr.Error(), "command", cmd)
+		os.Exit(1)
+	}
+}
+
+func serve(log *slog.Logger, cfg config.Config) error {
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		return fmt.Errorf("data dir: %w", err)
+	}
+	st, err := sqlite.Open(context.Background(), cfg.DBPath())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			log.Error("close store", "err", err.Error())
+		}
+	}()
+
+	srv := &http.Server{
+		Addr:              cfg.Addr(),
+		Handler:           httpapi.New(log, st, web.FS()),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("listening",
+			"addr", srv.Addr,
+			"data_dir", cfg.DataDir,
+			"base_url", cfg.BaseURL,
+		)
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		log.Info("shutting down")
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(sctx); err != nil {
+			return err
+		}
+		return nil
+	}
+}
+
+func healthcheck(cfg config.Config) error {
+	return checkHealth(cfg.HealthURL())
+}
+
+func checkHealth(rawURL string) error {
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(rawURL)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s returned %s", rawURL, resp.Status)
+	}
+	return nil
+}

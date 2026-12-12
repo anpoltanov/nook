@@ -1,0 +1,37 @@
+# Portainer Git stack. The process listens on 8080 inside the container.
+# NOOK_PORT is only the published host port. Do not publish it on the
+# internet; Apache on the LAN terminates TLS. See docs/deployment.md.
+#
+# There is no memory limit. A Wekan import can spike, and idle use stays small.
+# The CPU cap keeps the container to one core beside the other stacks.
+
+services:
+  nook:
+    image: ghcr.io/anpoltanov/nook:${NOOK_TAG:-latest}
+    ports:
+      - "${NOOK_PORT:-8080}:8080"
+    environment:
+      NOOK_PORT: "8080"
+      NOOK_DATA_DIR: /data
+      NOOK_BASE_URL: ${NOOK_BASE_URL:?set the public https origin}
+      NOOK_LOG_LEVEL: ${NOOK_LOG_LEVEL:-info}
+      TZ: ${TZ:-Europe/Moscow}
+    volumes:
+      - nook_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/app/nook", "healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+        reservations:
+          cpus: "0.05"
+          memory: 32M
+
+volumes:
+  nook_data:
