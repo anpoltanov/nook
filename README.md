@@ -7,7 +7,7 @@ Nook is a personal, multi-user, self-hosted kanban: light enough for one househo
 ## Docs
 
 - [Requirements](docs/requirements.md)
-- [Deploy](docs/deployment.md) — GHCR, Portainer Git stack, webhook
+- [Deploy](docs/deployment.md) — GHCR, Portainer Git stack, Apache
 - [Name](docs/title-options.md) — nook, and the names that were considered
 - [Design](docs/design/README.md) — Linen, the baseline. Open [the board](docs/design/design-a-linen.html) in a browser.
 
