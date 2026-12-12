@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nook</title>
+<style>
+  :root {
+    --bg: #f3f4f7;
+    --bar: rgba(243,244,247,.92);
+    --surface: #fff;
+    --ink: #1c1e27;
+    --muted: #6d7383;
+    --faint: #8b91a1;
+    --line: #e4e6ee;
+    --accent: #4f46c8;
+    --accent-soft: #eeedfe;
+    --shadow: 0 1px 2px rgba(24, 28, 40, .05);
+    --radius: 10px;
+    --over: #b42318;
+    --soon: #8a5a00;
+    --sans: Inter, "Noto Sans", "Liberation Sans", sans-serif;
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    --bg: #101114;
+    --bar: rgba(16,17,20,.92);
+    --surface: #191c24;
+    --ink: #eceef5;
+    --muted: #a2a8b8;
+    --faint: #8b93a6;
+    --line: #2c303b;
+    --accent: #a5a6f6;
+    --accent-soft: #2a2b45;
+    --shadow: none;
+    --over: #ff9b90;
+    --soon: #f0c56a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .top {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; gap: 16px;
+    padding: 12px 22px;
+    background: var(--bar);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .mark { font-weight: 680; font-size: 15px; letter-spacing: -0.03em; margin-right: 2px; }
+  .board {
+    appearance: none;
+    border: 0; background: transparent;
+    font-weight: 620; font-size: 15px;
+    padding: 4px 22px 4px 2px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 10px) 55%, calc(100% - 5px) 55%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    max-width: 46vw;
+  }
+  .search {
+    flex: 1; max-width: 420px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 7px 10px;
+  }
+  .spacer { flex: 1; }
+  .seg { display: inline-flex; width: auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); vertical-align: middle; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button { border: 0; background: transparent; padding: 6px 9px; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); }
+  .ghost { border: 0; background: transparent; color: var(--muted); padding: 6px 8px; border-radius: 8px; }
+  .ghost:hover { background: var(--surface); color: var(--ink); }
+  .who { display: flex; }
+  .who .av { margin-left: -6px; box-shadow: 0 0 0 2px var(--bg); }
+  .who .av:first-child { margin-left: 0; }
+
+  .av {
+    width: 22px; height: 22px; border-radius: 50%;
+    display: inline-grid; place-items: center;
+    font-size: 11px; font-weight: 650; color: #fff; flex: none;
+  }
+  .av-a { background: #3c4f8a; }
+  .av-m { background: #a85b45; }
+  .av-l { background: #2f6f55; }
+  .who .av { width: 26px; height: 26px; font-size: 12px; }
+
+  main { padding: 8px 18px 28px; }
+  .lane { padding: 14px 4px 6px; }
+  .lane-h {
+    display: flex; align-items: baseline; gap: 8px;
+    margin: 0 6px 8px;
+    font-size: 13px; font-weight: 620;
+  }
+  .lane-h span { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .cols { display: flex; gap: 10px; align-items: flex-start; }
+  .col {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 88px;
+    border-radius: 12px;
+    padding: 4px;
+  }
+  .col.drop { background: var(--accent-soft); }
+  .col-h {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 4px 8px 8px;
+    color: var(--muted);
+    font-size: 12.5px; font-weight: 600;
+  }
+  .col-tools { display: flex; align-items: center; gap: 2px; }
+  .col-h b { font-weight: 550; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .icon { border: 0; background: transparent; color: var(--muted); border-radius: 6px; padding: 0 5px; line-height: 1.2; }
+  .colmenu, .colask {
+    position: absolute; z-index: 6; right: 6px; top: 32px;
+    min-width: 200px; padding: 6px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(16, 18, 28, .12);
+  }
+  .colmenu button, .colask button { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 6px 8px; }
+  .colmenu button:hover, .colask button:hover { background: var(--bg); }
+  .colask p { margin: 4px 6px 8px; color: var(--muted); font-size: 12.5px; }
+  .colask select { width: 100%; margin-bottom: 6px; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px; }
+  .rename-input { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 2px 6px; }
+  .add-col {
+    flex: none; align-self: flex-start; margin-top: 8px;
+    border: 1px dashed var(--line); background: transparent; color: var(--muted);
+    border-radius: 10px; padding: 8px 10px;
+  }
+  .md-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .md-bar h3 { margin: 0; }
+  textarea.md, .md-preview {
+    width: 100%; min-height: 88px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--bg); padding: 8px 10px;
+  }
+  textarea.md { resize: vertical; }
+  .cheat { margin: 0 0 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; color: var(--muted); }
+  .cheat code { color: var(--ink); font-family: ui-monospace, "JetBrains Mono", monospace; }
+  .empty { color: var(--faint); font-size: 12.5px; padding: 8px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--edge, var(--line));
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 10px 11px 8px;
+    margin: 0 0 8px;
+    cursor: grab;
+  }
+  .card.tone-olive { --edge: #6d9274; }
+  .card.tone-slate { --edge: #8d95a8; }
+  .card.tone-sea { --edge: #3d7ea6; }
+  .card.tone-plum { --edge: #8d6a9a; }
+  .card.hl-over {
+    border-left-color: var(--over);
+    background: color-mix(in srgb, var(--over) 8%, var(--surface));
+  }
+  .card.hl-soon { border-left-color: var(--soon); }
+  .card.quiet { border-left-color: var(--line); background: var(--surface); }
+  .card.dimmed { opacity: .38; }
+  .card.hl-check { box-shadow: inset 0 -2px 0 var(--accent); }
+  .flag {
+    font-size: 10.5px; font-weight: 650; line-height: 1.4;
+    border-radius: 999px; padding: 0 6px; color: #fff; background: var(--over);
+  }
+  .card:active { cursor: grabbing; }
+  .card h3 { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; letter-spacing: 0; }
+  .card h3 { display: flex; align-items: flex-start; gap: 6px; }
+  .done-mark {
+    margin-top: 1px; width: 15px; height: 15px; border-radius: 4px; flex: none;
+    display: inline-grid; place-items: center;
+    font-size: 10px; font-weight: 700; line-height: 1;
+    color: #1c7a43; background: #e5f4eb;
+  }
+  html[data-theme="dark"] .done-mark {
+    color: #c6edd6;
+    background: color-mix(in srgb, #8fd4a8 22%, transparent);
+  }
+  .card.done-wash {
+    background: color-mix(in srgb, #2f8f55 12%, var(--surface));
+    border-left-color: color-mix(in srgb, #2f8f55 62%, var(--line));
+  }
+  html[data-theme="dark"] .card.done-wash {
+    background: color-mix(in srgb, #8fd4a8 14%, var(--surface));
+    border-left-color: color-mix(in srgb, #8fd4a8 46%, var(--line));
+  }
+  .card.done-line { border-left-width: 2px; border-left-color: color-mix(in srgb, #2f8f55 48%, var(--line)); }
+  html[data-theme="dark"] .card.done-line { border-left-color: color-mix(in srgb, #8fd4a8 42%, var(--line)); }
+  .card.done-tags .tag { opacity: .5; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .tag {
+    display: inline-flex; align-items: center;
+    font-size: 11.5px; font-weight: 620; line-height: 1.35;
+    padding: 2px 6px; border-radius: 5px;
+    background: var(--pill, var(--line)); color: var(--pill-ink, var(--ink));
+    border: 1px solid var(--pill-line, transparent);
+  }
+  .tone-olive { --pill: #e7f3eb; --pill-ink: #1f5c38; --pill-line: #d5e8dc; }
+  .tone-slate { --pill: #eef0f4; --pill-ink: #3c4658; --pill-line: #e0e3ea; }
+  .tone-sea { --pill: #e6f2f8; --pill-ink: #1a5270; --pill-line: #d2e5f0; }
+  .tone-plum { --pill: #f4eaf5; --pill-ink: #5c3d66; --pill-line: #e7d8ea; }
+  html[data-theme="dark"] .tone-olive { --pill: color-mix(in srgb, #8fd4a8 16%, transparent); --pill-ink: #d5f3e2; --pill-line: color-mix(in srgb, #8fd4a8 28%, transparent); }
+  html[data-theme="dark"] .tone-slate { --pill: color-mix(in srgb, #c5cbe0 14%, transparent); --pill-ink: #e4e8f2; --pill-line: color-mix(in srgb, #c5cbe0 24%, transparent); }
+  html[data-theme="dark"] .tone-sea { --pill: color-mix(in srgb, #8ec4e6 16%, transparent); --pill-ink: #d6eef8; --pill-line: color-mix(in srgb, #8ec4e6 28%, transparent); }
+  html[data-theme="dark"] .tone-plum { --pill: color-mix(in srgb, #e0b4e4 16%, transparent); --pill-ink: #f3e0f4; --pill-line: color-mix(in srgb, #e0b4e4 26%, transparent); }
+  .card footer {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 9px; min-height: 22px;
+  }
+  .due { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .due.over { color: var(--over); font-weight: 600; }
+  .due.soon { color: var(--soon); font-weight: 600; }
+  .grow { flex: 1; }
+  .chk {
+    width: 36px; height: 4px; border-radius: 99px;
+    background: var(--line); overflow: hidden; display: inline-block;
+  }
+  .chk i { display: block; height: 100%; background: var(--accent); }
+  .chk-n { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .backdrop {
+    position: fixed; inset: 0; z-index: 20;
+    background: rgba(18, 20, 28, .46);
+    display: grid; place-items: center;
+    padding: 20px;
+  }
+  html[data-theme="dark"] .backdrop { background: rgba(0,0,0,.55); }
+  .panel {
+    width: min(640px, 100%);
+    max-height: min(680px, calc(100vh - 40px));
+    overflow: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(16, 18, 28, .18);
+    padding: 18px 18px 16px;
+  }
+  .panel-h { display: flex; gap: 12px; align-items: flex-start; }
+  .panel h2 { margin: 0; flex: 1; font-size: 20px; line-height: 1.35; font-weight: 640; letter-spacing: 0; }
+  .x { border: 0; background: transparent; color: var(--muted); border-radius: 8px; padding: 4px 8px; }
+  .kicker { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; }
+  .moves { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .moves label { display: grid; gap: 4px; font-size: 11px; color: var(--muted); }
+  .moves select, .meta-line {
+    border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 8px;
+  }
+  .desc { margin: 14px 0 0; font-size: 14.5px; line-height: 1.5; }
+  .block { margin-top: 16px; }
+  .block h3 { margin: 0 0 8px; font-size: 12px; font-weight: 650; color: var(--muted); }
+  .check { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; font-size: 14px; }
+  .check input { margin-top: 3px; accent-color: var(--accent); }
+  .child, .file, .comment, .field {
+    border-top: 1px solid var(--line);
+    padding: 8px 0;
+    font-size: 14px;
+  }
+  .comment { display: flex; gap: 8px; }
+  .comment p { margin: 0; }
+  .who-name { font-weight: 620; }
+  .file small, .field small { color: var(--muted); }
+
+  @media (max-width: 800px) {
+    .top { gap: 8px; padding: 10px 12px; }
+    .search { max-width: none; min-width: 0; }
+    .spacer, .presence { display: none; }
+    .cols {
+      display: flex; overflow-x: auto; gap: 8px;
+      scroll-snap-type: x mandatory;
+      padding-bottom: 6px;
+    }
+    .col { min-width: 82vw; scroll-snap-align: start; }
+    .panel { max-height: calc(100vh - 24px); border-radius: 12px; }
+    .moves select { max-width: 46vw; }
+  }
+
+  .epic { font-size: 11px; font-weight: 650; color: var(--accent); letter-spacing: 0; }
+  button.child {
+    display: flex; width: 100%; text-align: left; gap: 8px; align-items: baseline;
+    border: 0; border-top: 1px solid var(--line); background: transparent;
+    padding: 8px 0; font-size: 14px; cursor: pointer;
+  }
+  button.child small { color: var(--muted); margin-left: auto; font-size: 12px; }
+
+  .menu-wrap { position: relative; }
+  .me { width: 28px; height: 28px; border: 0; box-shadow: 0 0 0 2px var(--bg); cursor: pointer; }
+  .menu {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 8;
+    min-width: 180px; padding: 6px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(16, 18, 28, .12);
+  }
+  .menu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 8px 10px; }
+  .menu button:hover { background: var(--bg); }
+  .crumb { font-weight: 640; }
+  .page { max-width: 680px; margin: 0 auto; padding: 18px 22px 48px; }
+  .page h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; letter-spacing: 0; }
+  .lede { margin: 0 0 18px; color: var(--muted); }
+  .field { display: grid; gap: 4px; margin: 0 0 14px; }
+  .field span, .sec h2 { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .field input, .field select {
+    border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 10px;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .sec { margin-top: 22px; }
+  .sec h2 { margin: 0 0 8px; }
+  .toggle { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .cardish { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); margin-top: 8px; }
+  .cardish b { font-weight: 620; }
+  .cardish small { color: var(--muted); }
+  .row-actions { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .hl-block { margin: 0 0 22px; }
+  .hl-block h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .hl-block .pick { color: var(--accent); font-size: 12px; font-weight: 650; }
+  .hl-block p { margin: 4px 0 8px; color: var(--muted); font-size: 13px; }
+  .samples { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 800px) {
+    .grid2, .samples { grid-template-columns: 1fr; }
+    .page { padding: 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal"></div>
+<script>
+const I18N = {
+  ru: { search: "Поиск", checklist: "Чеклист", children: "Связанные", partOf: "Часть эпика", epic: "эпик", comments: "Комментарии", files: "Файлы", fields: "Поля", due: "Срок", assignee: "Кто", list: "Колонка", close: "Закрыть", empty: "Пусто", noDue: "без срока", profile: "Профиль", settings: "Настройки", highlights: "Подсветка", import: "Импорт", back: "К доске", overdue: "просрочено" },
+  en: { search: "Search", checklist: "Checklist", children: "Linked cards", partOf: "Part of", epic: "epic", comments: "Comments", files: "Files", fields: "Fields", due: "Due", assignee: "Assignee", list: "List", close: "Close", empty: "Empty", noDue: "no due date", profile: "Profile", settings: "Settings", highlights: "Highlighting", import: "Import", back: "Board", overdue: "overdue" }
+};
+const MONTH = {
+  ru: ["янв","фев","мар","апр","мая","июн","июл","авг","сен","окт","ноя","дек"],
+  en: ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+};
+const PEOPLE = {
+  andrey: { name: "Андрей", letter: "А", tone: "a" },
+  mira: { name: "Мира", letter: "М", tone: "m" },
+  lev: { name: "Лев", letter: "Л", tone: "l" }
+};
+const LISTS = [
+  { id: "in", name: { ru: "Входящие", en: "Inbox" } },
+  { id: "do", name: { ru: "В работе", en: "Doing" } },
+  { id: "wait", name: { ru: "Ждём", en: "Waiting" } },
+  { id: "done", name: { ru: "Готово", en: "Done" } }
+];
+const BOARDS = [
+  {
+    id: "family",
+    name: { ru: "Семья", en: "Family" },
+    cards: [
+      { id: "pads", list: "in", title: "Купить войлочные накладки", description: "Стулья царапают паркет в кухне.", tags: [{ label: "быт", tone: "slate" }] },
+      { id: "lamp", list: "do", title: "Заменить лампу в прихожей", description: "Тёплый свет, около 2700K. Старая мигает уже неделю.", tags: [{ label: "дом", tone: "olive" }], due: "2026-12-12", assignee: "andrey", checklist: [{ t: "Купить лампу", done: true }, { t: "Отключить автомат", done: false }, { t: "Повесить и проверить", done: false }], epic: true, comments: [{ who: "mira", text: "@Андрей возьми тёплую, не дневной свет." }], files: [{ name: "чек-леруа.pdf", size: "240 КБ" }], fields: [{ k: "Магазин", v: "Леруа" }] },
+      { id: "socket", list: "done", title: "Снять старый патрон", parent: "lamp", done: true, assignee: "andrey", tags: [{ label: "дом", tone: "olive" }] },
+      { id: "recycle", list: "in", title: "Отвезти старую лампу в переработку", parent: "lamp", assignee: "andrey", tags: [{ label: "дом", tone: "olive" }] },
+      { id: "rad", list: "do", title: "Bleed the kitchen radiator", description: "The top stays cold. The key is in the jar by the stove.", tags: [{ label: "home", tone: "olive" }], due: "2026-12-14", assignee: "andrey", checklist: [{ t: "Find the bleed key", done: false }, { t: "Bleed until the hiss stops", done: false }] },
+      { id: "glass", list: "wait", title: "Стекольщик перезвонит по трещине", description: "Трещина в створке на кухне, с прошлого четверга.", tags: [{ label: "дом", tone: "olive" }], due: "2026-12-18" },
+      { id: "curtains", list: "done", title: "Повесить зимние шторы", tags: [{ label: "дом", tone: "olive" }], assignee: "mira", done: true },
+      { id: "passport", list: "in", title: "Проверить срок загранпаспорта", description: "Поездка в марте. Нужно не меньше полугода запаса.", tags: [{ label: "дорога", tone: "sea" }], due: "2027-01-20", assignee: "andrey" },
+      { id: "train", list: "do", title: "Book the night train", description: "Two beds, not seats. Departs after Leo is asleep.", tags: [{ label: "travel", tone: "sea" }], due: "2026-12-09", assignee: "mira", checklist: [{ t: "Pick the date", done: true }, { t: "Check the berths", done: true }, { t: "Pay", done: false }, { t: "Save the ticket PDF", done: false }] },
+      { id: "friday", list: "wait", title: "Ask the school about Friday", description: "We leave Thursday night. Leo needs the absence noted.", tags: [{ label: "school", tone: "plum" }], due: "2026-12-11", assignee: "mira" },
+      { id: "ins", list: "done", title: "Продлить страховку", tags: [{ label: "дорога", tone: "sea" }], assignee: "andrey", done: true },
+      { id: "museum", list: "in", title: "Подписать согласие в музей", description: "Бумагу принесли вчера, экскурсия на следующей неделе.", tags: [{ label: "школа", tone: "plum" }], due: "2026-12-12", assignee: "mira", checklist: [{ t: "Прочитать бланк", done: false }, { t: "Подписать и вернуть", done: false }] },
+      { id: "volcano", list: "do", title: "Помочь Льву с макетом вулкана", description: "Сода, уксус и краска. Показ в среду.", tags: [{ label: "школа", tone: "plum" }], due: "2026-12-16", assignee: "andrey", checklist: [{ t: "Каркас", done: true }, { t: "Покрасить склоны", done: true }, { t: "Купить соду", done: false }, { t: "Проверить, что пенится", done: false }, { t: "Подписать табличку", done: false }] },
+      { id: "lunch", list: "done", title: "Оплатить школьные обеды", tags: [{ label: "школа", tone: "plum" }], assignee: "mira", done: true }
+    ]
+  },
+  {
+    id: "shop",
+    name: { ru: "Мастерская", en: "Workshop" },
+    cards: [
+      { id: "shelf", list: "do", title: "Починить полку в кладовой", description: "Провисла с левого края.", tags: [{ label: "дом", tone: "olive" }], due: "2026-12-13", assignee: "andrey", checklist: [{ t: "Снять полку", done: true }, { t: "Новые уголки", done: false }] },
+      { id: "hinge", list: "in", title: "Oil the pantry hinge", description: "It squeaks after the rain.", tags: [{ label: "home", tone: "olive" }] }
+    ]
+  }
+];
+
+const params = new URLSearchParams(location.search);
+function loadPref(key, fallback) {
+  const fromUrl = params.get(key);
+  if (fromUrl) return fromUrl;
+  try { return localStorage.getItem("nook-" + key) || fallback; } catch (e) { return fallback; }
+}
+function savePref(key, value) {
+  try { localStorage.setItem("nook-" + key, value); } catch (e) {}
+}
+let lang = loadPref("lang", "ru") === "en" ? "en" : "ru";
+let themePref = loadPref("theme", "auto");
+if (!["light", "dark", "auto"].includes(themePref)) themePref = "auto";
+let boardId = "family";
+let openId = params.get("card") || null;
+let view = params.get("view") || "board";
+let hlMode = "due";
+let doneStyle = "check";
+let colMenu = null;
+let renaming = null;
+let askDelete = null;
+let helpFor = params.get("help") || null;
+let mdMode = { desc: "write", comment: "write" };
+let commentDraft = "";
+let menuOpen = false;
+let q = "";
+let suppressClick = false;
+let tz = loadPref("tz", "Europe/Moscow");
+let dueClock = loadPref("due", "09:00");
+let notes = { due: true, mention: true, assign: true };
+document.documentElement.lang = lang;
+
+function resolvedTheme() {
+  if (themePref === "auto") return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return themePref;
+}
+function applyTheme() {
+  document.documentElement.dataset.theme = resolvedTheme();
+}
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (themePref === "auto") applyTheme();
+});
+
+function t(k) { return I18N[lang][k]; }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function board() { return BOARDS.find(b => b.id === boardId); }
+function findCard(id) {
+  for (const b of BOARDS) {
+    const card = b.cards.find(c => c.id === id);
+    if (card) return { board: b, card };
+  }
+  return null;
+}
+function dueInfo(iso) {
+  if (!iso) return null;
+  const d = new Date(iso + "T12:00:00Z");
+  const today = new Date("2026-12-10T12:00:00Z");
+  const diff = Math.round((d - today) / 86400000);
+  let label;
+  if (diff === 0) label = lang === "ru" ? "сегодня" : "today";
+  else if (diff === 1) label = lang === "ru" ? "завтра" : "tomorrow";
+  else if (diff === -1) label = lang === "ru" ? "вчера" : "yesterday";
+  else if (lang === "ru") label = d.getUTCDate() + " " + MONTH.ru[d.getUTCMonth()];
+  else label = MONTH.en[d.getUTCMonth()] + " " + d.getUTCDate();
+  const state = diff < 0 ? "over" : diff <= 2 ? "soon" : "later";
+  return { label, state };
+}
+function progress(card) {
+  if (!card.checklist || !card.checklist.length) return null;
+  const done = card.checklist.filter(i => i.done).length;
+  return { done, n: card.checklist.length, pct: Math.round(done / card.checklist.length * 100) };
+}
+
+function linked(boardObj, id) {
+  return boardObj.cards.filter(c => c.parent === id);
+}
+function epicChip(boardObj, card) {
+  if (!card.epic) return "";
+  const kids = linked(boardObj, card.id);
+  const done = kids.filter(c => c.done).length;
+  return `<span class="epic">${esc(t("epic"))} ${done}/${kids.length}</span>`;
+}
+function linkBlock(b, card) {
+  const kids = linked(b, card.id);
+  const items = kids.map(k => {
+    const list = LISTS.find(l => l.id === k.list);
+    const mark = k.done ? "✓" : "○";
+    return `<button type="button" class="child" data-open="${k.id}">${mark} ${esc(k.title)} <small>${esc(list.name[lang])}</small></button>`;
+  }).join("");
+  let html = "";
+  if (card.epic) {
+    const done = kids.filter(k => k.done).length;
+    html += `<section class="block"><h3>${esc(t("children"))} ${done}/${kids.length}</h3>${items}</section>`;
+  }
+  if (card.parent) {
+    const found = findCard(card.parent);
+    if (found) {
+      const where = found.board.id !== b.id ? " · " + found.board.name[lang] : "";
+      html += `<section class="block"><h3>${esc(t("partOf"))}</h3><button type="button" class="child" data-open="${found.card.id}">${esc(found.card.title)}${esc(where)}</button></section>`;
+    }
+  }
+  return html;
+}
+function av(id, cls) {
+  const p = PEOPLE[id];
+  if (!p) return "";
+  return `<span class="av av-${p.tone} ${cls || ""}" title="${esc(p.name)}">${esc(p.letter)}</span>`;
+}
+
+function cardClass(card, mode, doneLook) {
+  const use = mode || hlMode;
+  const due = dueInfo(card.due);
+  const tone = card.tags && card.tags[0] ? card.tags[0].tone : "";
+  const tagEdge = use === "due-tag" || use === "tag" || use === "rules" || use === "focus";
+  const dueEdge = use === "due-tag" || use === "due" || use === "rules" || use === "focus";
+  const cls = ["card"];
+  if (tagEdge && tone) cls.push("tone-" + tone);
+  if (card.done) cls.push("is-done", "done-" + (doneLook || doneStyle));
+  if (use === "dim") cls.push("quiet");
+  if (dueEdge && !card.done && due && due.state === "over") cls.push("hl-over");
+  if (dueEdge && !card.done && due && due.state === "soon") cls.push("hl-soon");
+  if (use === "rules") {
+    const pr = progress(card);
+    if (pr && pr.done < pr.n && !card.done) cls.push("hl-check");
+  }
+  if (use === "focus" && card.assignee !== "andrey") cls.push("dimmed");
+  return cls.join(" ");
+}
+function cardHTML(card, mode, doneLook) {
+  const use = typeof mode === "string" && mode ? mode : hlMode;
+  const look = card.done ? (typeof doneLook === "string" && doneLook ? doneLook : doneStyle) : "";
+  const pr = progress(card);
+  const due = dueInfo(card.due);
+  const tags = (card.tags || []).map(tag => `<span class="tag tone-${tag.tone}">${esc(tag.label)}</span>`).join("");
+  const badge = (use === "due-tag" || use === "due" || use === "rules" || use === "focus") && !card.done && due && due.state === "over"
+    ? `<span class="flag">${esc(t("overdue"))}</span>` : "";
+  const mark = (look === "check" || look === "line") ? `<span class="done-mark" aria-hidden="true">✓</span>` : "";
+  return `<article class="${cardClass(card, use, look)}" draggable="true" data-card="${card.id}" data-open="${card.id}" data-title="${esc(card.title.toLowerCase())}">
+    <h3>${mark}<span>${esc(card.title)}</span></h3>
+    ${tags ? `<div class="tags">${tags}</div>` : ""}
+    <footer>
+      ${due ? `<span class="due ${card.done ? "later" : due.state}">${esc(due.label)}</span>` : ""}
+      ${badge}
+      ${epicChip(board(), card)}
+      <span class="grow"></span>
+      ${pr ? `<span class="chk" aria-hidden="true"><i style="width:${pr.pct}%"></i></span><span class="chk-n">${pr.done}/${pr.n}</span>` : ""}
+      ${card.assignee ? av(card.assignee) : ""}
+    </footer>
+  </article>`;
+}
+function shell() {
+  const options = BOARDS.map(item => `<option value="${item.id}"${item.id === boardId ? " selected" : ""}>${esc(item.name[lang])}</option>`).join("");
+  const left = view === "board"
+    ? `<select class="board" id="board" aria-label="Board">${options}</select><input class="search" id="q" placeholder="${esc(t("search"))}" value="${esc(q)}" autocomplete="off">`
+    : `<button type="button" class="ghost back" data-view="board">${esc(t("back"))}</button><span class="crumb">${esc(t(view))}</span>`;
+  const menu = menuOpen ? `<div class="menu" role="menu">
+      <button type="button" data-view="profile">${esc(t("profile"))}</button>
+      <button type="button" data-view="settings">${esc(t("settings"))}</button>
+      <button type="button" data-view="import">${lang === "ru" ? "Импорт" : "Import"}</button>
+    </div>` : "";
+  return `<header class="top"><span class="mark">nook</span>${left}<span class="spacer"></span>
+    <div class="who"><span class="presence">${av("mira")}${av("lev")}</span>
+      <div class="menu-wrap">
+        <button type="button" class="av av-a me" data-menu aria-expanded="${menuOpen}" aria-label="${esc(t("profile"))}">А</button>
+        ${menu}
+      </div>
+    </div></header>`;
+}
+
+function renderBoard() {
+  const b = board();
+  const cols = LISTS.map(list => {
+    const cards = b.cards.filter(c => c.list === list.id);
+    const body = cards.length ? cards.map(card => cardHTML(card)).join("") : `<div class="empty">${esc(t("empty"))}</div>`;
+    const title = renaming === list.id
+      ? `<input class="rename-input" data-rename-input="${list.id}" value="${esc(list.name[lang])}" aria-label="${esc(list.name[lang])}">`
+      : `<span>${esc(list.name[lang])}</span>`;
+    const others = LISTS.filter(l => l.id !== list.id).map(l => `<option value="${l.id}">${esc(l.name[lang])}</option>`).join("");
+    const ask = askDelete === list.id ? `<div class="colask">
+        <p>${cards.length ? (lang === "ru" ? `Перенести ${cards.length} и удалить колонку.` : `Move ${cards.length} cards, then delete the column.`) : (lang === "ru" ? "Колонка пустая." : "This column is empty.")}</p>
+        ${cards.length ? `<select data-move-target="${list.id}">${others}</select>` : ""}
+        <button type="button" data-confirm-delete="${list.id}">${lang === "ru" ? "Удалить" : "Delete"}</button>
+      </div>` : "";
+    const menu = colMenu === list.id ? `<div class="colmenu">
+        <button type="button" data-rename="${list.id}">${lang === "ru" ? "Переименовать" : "Rename"}</button>
+        <button type="button" data-shift="${list.id}:-1">${lang === "ru" ? "Левее" : "Move left"}</button>
+        <button type="button" data-shift="${list.id}:1">${lang === "ru" ? "Правее" : "Move right"}</button>
+        <button type="button" data-ask-delete="${list.id}">${lang === "ru" ? "Удалить" : "Delete"}</button>
+      </div>` : "";
+    return `<section class="col" data-list="${list.id}">
+      <div class="col-h">${title}<span class="col-tools"><b>${cards.length}</b><button type="button" class="icon" data-col-menu="${list.id}" aria-label="${lang === "ru" ? "Меню колонки" : "Column menu"}">⋯</button></span></div>
+      ${menu}${ask}
+      ${body}
+    </section>`;
+  }).join("");
+  const add = `<button type="button" class="add-col" data-add-col>${lang === "ru" ? "+ Колонка" : "+ Column"}</button>`;
+  document.getElementById("app").innerHTML = `${shell()}<main><div class="cols">${cols}${add}</div></main>`;
+  applyFilter();
+  if (params.get("col")) {
+    document.querySelectorAll(".cols").forEach(cols => {
+      const el = cols.querySelector(`[data-list="${params.get("col")}"]`);
+      if (el) cols.scrollLeft = el.offsetLeft;
+    });
+  }
+}
+
+function previewMd(src) {
+  let s = esc(src || "");
+  s = s.replace(/~~(.+?)~~/g, "<del>$1</del>");
+  s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+  s = s.replace(/(^|\s)@([^\s@]+)/g, '$1<span class="who-name">@$2</span>');
+  return s.replace(/\n/g, "<br>");
+}
+function cheatSheet() {
+  const ru = lang === "ru";
+  return `<div class="cheat"><code>**${ru ? "жирный" : "bold"}**</code> · <code>*${ru ? "курсив" : "italic"}*</code> · <code>~~${ru ? "зачёркнутый" : "strike"}~~</code> · <code>\`code\`</code><br><code>\`\`\`</code> · ${ru ? "таблица" : "table"} · <code>- [ ]</code> · https:// · <code>@${ru ? "имя" : "name"}</code></div>`;
+}
+function mdField(id, value, label) {
+  const mode = mdMode[id] || "write";
+  const write = lang === "ru" ? "Писать" : "Write";
+  const prev = lang === "ru" ? "Просмотр" : "Preview";
+  return `<section class="block"><div class="md-bar"><h3>${esc(label)}</h3><span class="grow"></span>
+    <button type="button" class="icon" data-help="${id}" aria-label="${lang === "ru" ? "Подсказка по разметке" : "Formatting tips"}">?</button>
+    <div class="seg"><button type="button" data-md="${id}:write" aria-pressed="${mode === "write"}">${write}</button><button type="button" data-md="${id}:preview" aria-pressed="${mode === "preview"}">${prev}</button></div></div>
+    ${helpFor === id ? cheatSheet() : ""}
+    ${mode === "write" ? `<textarea class="md" data-md-input="${id}">${esc(value)}</textarea>` : `<div class="md-preview">${previewMd(value) || "—"}</div>`}
+  </section>`;
+}
+function renderModal() {
+  const host = document.getElementById("modal");
+  const found = openId ? findCard(openId) : null;
+  if (!found || found.board.id !== boardId) { host.innerHTML = ""; return; }
+  const card = found.card;
+  const b = found.board;
+  const due = dueInfo(card.due);
+  const list = LISTS.find(l => l.id === card.list);
+  const listOpts = LISTS.map(l => `<option value="${l.id}"${l.id === card.list ? " selected" : ""}>${esc(l.name[lang])}</option>`).join("");
+  const links = linkBlock(b, card);
+  const checks = (card.checklist || []).map((item, i) => `<label class="check"><input type="checkbox" data-check="${card.id}:${i}" ${item.done ? "checked" : ""}> <span>${esc(item.t)}</span></label>`).join("");
+  const children = (card.children || []).map(title => `<div class="child">${esc(title)}</div>`).join("");
+  const comments = (card.comments || []).map(c => `<div class="comment">${av(c.who)}<p><span class="who-name">${esc(PEOPLE[c.who].name)}</span><br>${esc(c.text)}</p></div>`).join("");
+  const files = (card.files || []).map(f => `<div class="file">${esc(f.name)} <small>${esc(f.size)}</small></div>`).join("");
+  const fields = (card.fields || []).map(f => `<div class="field"><small>${esc(f.k)}</small><br>${esc(f.v)}</div>`).join("");
+  host.innerHTML = `<div class="backdrop" data-backdrop>
+    <div class="panel" role="dialog" aria-modal="true" aria-labelledby="card-title">
+      <div class="panel-h">
+        <h2 id="card-title">${esc(card.title)}</h2>
+        <button type="button" class="x" data-close aria-label="${esc(t("close"))}">×</button>
+      </div>
+      <p class="kicker">${esc(list.name[lang])}${card.assignee ? " · " + esc(PEOPLE[card.assignee].name) : ""}</p>
+      ${(card.tags && card.tags.length) ? `<div class="tags">${card.tags.map(tag => `<span class="tag tone-${tag.tone}">${esc(tag.label)}</span>`).join("")}</div>` : ""}
+      <div class="moves">
+        <label>${esc(t("list"))}<select data-move="list">${listOpts}</select></label>
+        <label>${esc(t("due"))}<span class="meta-line">${due ? esc(due.label) : esc(t("noDue"))}</span></label>
+        <label class="check"><input type="checkbox" data-card-done="${card.id}" ${card.done ? "checked" : ""}> ${lang === "ru" ? "Готово" : "Done"}</label>
+      </div>
+      ${mdField("desc", card.description || "", lang === "ru" ? "Описание" : "Description")}
+      ${checks ? `<section class="block"><h3>${esc(t("checklist"))}</h3>${checks}</section>` : ""}
+      ${fields ? `<section class="block"><h3>${esc(t("fields"))}</h3>${fields}</section>` : ""}
+      ${links}
+      ${comments ? `<section class="block"><h3>${esc(t("comments"))}</h3>${comments}</section>` : ""}
+      ${mdField("comment", commentDraft, lang === "ru" ? "Комментарий" : "Comment")}
+      ${files ? `<section class="block"><h3>${esc(t("files"))}</h3>${files}</section>` : ""}
+    </div>
+  </div>`;
+}
+
+function field(label, control) {
+  return `<label class="field"><span>${esc(label)}</span>${control}</label>`;
+}
+function renderProfile() {
+  const ru = lang === "ru";
+  const toggles = [
+    ["due", ru ? "Срок карточки" : "Card is due"],
+    ["mention", ru ? "Упоминание" : "Mention"],
+    ["assign", ru ? "Назначение" : "Assignment"]
+  ].map(([id, label]) => `<label class="toggle"><span>${esc(label)}</span><input type="checkbox" data-note="${id}" ${notes[id] ? "checked" : ""}></label>`).join("");
+  return `<div class="page">
+    <h1>${esc(t("profile"))}</h1>
+    <p class="lede">${ru ? "Андрей. Токены для Open WebUI ходят от этого пользователя и не могут удалять карточки." : "Andrey. Open WebUI tokens act as this user and cannot delete cards."}</p>
+    <div class="grid2">
+      ${field(ru ? "Имя" : "Name", `<input value="Андрей">`)}
+      ${field("Email", `<input type="email" value="andrey@home">`)}
+    </div>
+    <div class="grid2">
+      ${field(ru ? "Новый пароль" : "New password", `<input type="password" autocomplete="new-password">`)}
+      ${field(ru ? "Ещё раз" : "Again", `<input type="password" autocomplete="new-password">`)}
+    </div>
+    <section class="sec"><h2>${ru ? "Уведомления" : "Notifications"}</h2>${toggles}</section>
+    <section class="sec"><h2>${ru ? "Устройства с push" : "Push devices"}</h2>
+      <div class="cardish row-actions"><div><b>iPhone</b><br><small>Web Push · iOS 18</small></div><button type="button" class="ghost">${ru ? "Убрать" : "Remove"}</button></div>
+    </section>
+    <section class="sec"><h2>${ru ? "Токены для моделей" : "Tokens for models"}</h2>
+      <div class="cardish row-actions"><div><b>OWUI</b><br><small>dsk_7f3a… · ${ru ? "создан 2 дек" : "created 2 Dec"}</small></div><button type="button" class="ghost">${ru ? "Отозвать" : "Revoke"}</button></div>
+      <p><button type="button" class="ghost">${ru ? "Новый токен" : "New token"}</button></p>
+    </section>
+  </div>`;
+}
+function renderSettings() {
+  const ru = lang === "ru";
+  const themeBtn = (id, label) => `<button type="button" data-theme-pref="${id}" aria-pressed="${themePref === id}">${esc(label)}</button>`;
+  const zones = ["Europe/Moscow", "Europe/Helsinki", "Asia/Yekaterinburg", "UTC"];
+  return `<div class="page">
+    <h1>${esc(t("settings"))}</h1>
+    <p class="lede">${ru ? "Тема, язык и час напоминания хранятся у пользователя." : "Theme, language, and the reminder hour are saved on the user."}</p>
+    <section class="sec"><h2>${ru ? "Тема" : "Theme"}</h2>
+      <div class="seg" role="group">${themeBtn("light", ru ? "Светлая" : "Light")}${themeBtn("dark", ru ? "Тёмная" : "Dark")}${themeBtn("auto", ru ? "Авто" : "Auto")}</div>
+    </section>
+    <section class="sec"><h2>${ru ? "Язык" : "Language"}</h2>
+      <div class="seg" role="group">
+        <button type="button" data-set-lang="en" aria-pressed="${lang === "en"}">English</button>
+        <button type="button" data-set-lang="ru" aria-pressed="${lang === "ru"}">Русский</button>
+      </div>
+    </section>
+    <div class="grid2" style="margin-top:18px">
+      ${field(ru ? "Часовой пояс" : "Time zone", `<select id="tz">${zones.map(z => `<option ${z === tz ? "selected" : ""}>${z}</option>`).join("")}</select>`)}
+      ${field(ru ? "Напоминание о сроке" : "Due reminder", `<input id="dueClock" type="time" value="${esc(dueClock)}">`)}
+    </div>
+    <p><button type="button" class="ghost" data-view="highlights">${ru ? "Сравнить варианты подсветки" : "Compare highlight options"}</button></p>
+  </div>`;
+}
+function renderHighlights() {
+  const ru = lang === "ru";
+  const sampleIds = ["train", "lamp", "pads", "curtains"];
+  const samples = sampleIds.map(id => findCard(id).card);
+  const modes = [
+    ["due", ru ? "Только срок" : "Due date only", ru ? "По умолчанию. Красный край и метка, если срок прошёл. Янтарный край, если скоро. Цвет тега на край не идёт." : "Default. Red edge and badge when overdue. Amber edge when soon. The tag does not color the edge.", true],
+    ["due-tag", ru ? "Срок и цвет тега" : "Due date and tag color", ru ? "Позже. К обычным срокам добавляется край цветом тега, если дата не горит." : "Later. The due colors, plus a tag-colored edge when the date is not overdue or soon.", false],
+    ["tag", ru ? "Только цвет тега" : "Tag color only", ru ? "Край цветом тега. Срок остаётся текстом." : "Edge from the tag. The date stays text.", false],
+    ["rules", ru ? "Правила доски" : "Board rules", ru ? "Позже: если тег, просрочено, назначено мне или чеклист не закрыт — свой стиль. Здесь открытый чеклист получает черту снизу." : "Later: a tag, an overdue date, assigned to me, or an open checklist can each set a style. Here an open checklist gets a line along the bottom.", false],
+    ["dim", ru ? "Тихо" : "Quiet", ru ? "Без края по сроку. Готовые карточки всё равно с тихим зелёным тоном." : "No due edge. Finished cards still use the faint green wash.", false],
+    ["focus", ru ? "Только мои" : "Only mine", ru ? "Чужие карточки тускнеют. Мои остаются с обычной подсветкой." : "Other people’s cards fade. Mine keep the normal highlight.", false]
+  ];
+  return `<div class="page" style="max-width:1100px">
+    <h1>${esc(t("highlights"))}</h1>
+    <p class="lede">${ru ? "Одни и те же карточки. На доске включён первый вариант." : "The same cards. The board uses the first option."}</p>
+    ${modes.map(([id, title, text, pick]) => `<section class="hl-block">
+      <h2>${esc(title)}${pick ? ` <span class="pick">${ru ? "по умолчанию" : "default"}</span>` : ""}</h2>
+      <p>${esc(text)}</p>
+      <div class="samples">${samples.map(card => cardHTML(card, id)).join("")}</div>
+    </section>`).join("")}
+    <section class="hl-block">
+      <h2>${ru ? "Готовые карточки" : "Finished cards"}</h2>
+      <p>${ru ? "На доске включён вариант с галочкой. Край карточки остаётся за красным и янтарным." : "The board uses the check. The card edge stays free for red and amber."}</p>
+      <div class="samples">
+        ${[
+          ["wash", ru ? "Зелёная заливка" : "Green wash"],
+          ["check", ru ? "Галочка" : "Check"],
+          ["line", ru ? "Галочка и тонкий край" : "Check and hairline"],
+          ["tags", ru ? "Тише только теги" : "Tags only, quieter"]
+        ].map(([id, label]) => `<div><p class="pick">${esc(label)}${id === "check" ? (ru ? " · по умолчанию" : " · default") : ""}</p>${cardHTML(findCard("curtains").card, "due", id)}</div>`).join("")}
+      </div>
+    </section>
+  </div>`;
+}
+function renderImport() {
+  const ru = lang === "ru";
+  const row = (from, to) => `<div class="cardish row-actions"><div><b>${esc(from)}</b><br><small>Wekan</small></div><select><option>${esc(to)}</option><option>${ru ? "Отключённая заготовка" : "Disabled stub"}</option></select></div>`;
+  return `<div class="page">
+    <h1>${esc(t("import"))}</h1>
+    <p class="lede">${ru ? "Сначала отчёт, потом запись. Колонка с названием «Готово» сама флаг не ставит." : "Report first, then write. A column named Done does not set the flag by itself."}</p>
+    ${field(ru ? "Файл экспорта" : "Export file", `<input type="text" value="family-board.json" readonly>`)}
+    ${field(ru ? "Адрес Wekan" : "Wekan URL", `<input type="text" value="https://wekan.home" readonly>`)}
+    <section class="sec"><h2>${ru ? "Люди" : "People"}</h2>
+      ${row("andrey", "Андрей")}
+      ${row("mira", "Мира")}
+    </section>
+    <section class="sec"><h2>${ru ? "Пробный прогон" : "Dry run"}</h2>
+      <div class="cardish"><b>128</b> ${ru ? "карточек" : "cards"} · <b>46</b> ${ru ? "файлов" : "files"} · <b>0</b> ${ru ? "без байтов" : "missing bytes"}<br><small>${ru ? "Комментарии 80 · чеклисты 34 · поля 12 · связи 3" : "Comments 80 · checklists 34 · fields 12 · links 3"}</small></div>
+      <p style="margin-top:10px"><span class="chk" style="width:160px"><i style="width:100%"></i></span> <small>${ru ? "готово" : "done"}</small></p>
+      <p><button type="button" class="ghost">${ru ? "Записать" : "Apply"}</button></p>
+    </section>
+  </div>`;
+}
+function renderPage() {
+  const body = view === "profile" ? renderProfile() : view === "settings" ? renderSettings() : view === "import" ? renderImport() : renderHighlights();
+  document.getElementById("app").innerHTML = shell() + body;
+}
+function applyFilter() {
+  const needle = q.trim().toLowerCase();
+  document.querySelectorAll("[data-open]").forEach(el => {
+    el.hidden = !!(needle && !(el.dataset.title || "").includes(needle));
+  });
+}
+function render() {
+  document.documentElement.lang = lang;
+  applyTheme();
+  if (view === "board") { renderBoard(); renderModal(); }
+  else { document.getElementById("modal").innerHTML = ""; renderPage(); }
+}
+
+document.addEventListener("click", (e) => {
+  if (suppressClick) { suppressClick = false; return; }
+  if (e.target.closest("[data-menu]")) { menuOpen = !menuOpen; render(); return; }
+  if (e.target.closest("[data-col-menu]")) {
+    const id = e.target.closest("[data-col-menu]").dataset.colMenu;
+    colMenu = colMenu === id ? null : id;
+    askDelete = null;
+    render();
+    return;
+  }
+  if (e.target.closest("[data-rename]")) { renaming = e.target.closest("[data-rename]").dataset.rename; colMenu = null; render(); return; }
+  if (e.target.closest("[data-shift]")) {
+    const [id, dir] = e.target.closest("[data-shift]").dataset.shift.split(":");
+    const i = LISTS.findIndex(l => l.id === id);
+    const j = i + Number(dir);
+    if (j >= 0 && j < LISTS.length) [LISTS[i], LISTS[j]] = [LISTS[j], LISTS[i]];
+    render();
+    return;
+  }
+  if (e.target.closest("[data-ask-delete]")) { askDelete = e.target.closest("[data-ask-delete]").dataset.askDelete; colMenu = null; render(); return; }
+  if (e.target.closest("[data-confirm-delete]")) {
+    const id = e.target.closest("[data-confirm-delete]").dataset.confirmDelete;
+    if (LISTS.length > 1) {
+      const destEl = document.querySelector(`[data-move-target="${id}"]`);
+      const dest = destEl ? destEl.value : LISTS.find(l => l.id !== id).id;
+      board().cards.forEach(c => { if (c.list === id) c.list = dest; });
+      LISTS.splice(LISTS.findIndex(l => l.id === id), 1);
+    }
+    askDelete = null;
+    render();
+    return;
+  }
+  if (e.target.closest("[data-add-col]")) {
+    const n = LISTS.length + 1;
+    LISTS.push({ id: "c" + n, name: { ru: "Новая " + n, en: "New " + n } });
+    render();
+    return;
+  }
+  if (e.target.closest("[data-help]")) {
+    const id = e.target.closest("[data-help]").dataset.help;
+    helpFor = helpFor === id ? null : id;
+    render();
+    return;
+  }
+  if (e.target.closest("[data-md]")) {
+    const [id, mode] = e.target.closest("[data-md]").dataset.md.split(":");
+    mdMode[id] = mode;
+    render();
+    return;
+  }
+  if (e.target.closest("[data-theme-pref]")) {
+    themePref = e.target.closest("[data-theme-pref]").dataset.themePref;
+    savePref("theme", themePref);
+    render();
+    return;
+  }
+  if (e.target.closest("[data-set-lang]")) {
+    lang = e.target.closest("[data-set-lang]").dataset.setLang === "en" ? "en" : "ru";
+    savePref("lang", lang);
+    render();
+    return;
+  }
+  if (e.target.closest("[data-view]")) {
+    view = e.target.closest("[data-view]").dataset.view;
+    menuOpen = false;
+    openId = null;
+    render();
+    return;
+  }
+  const wasMenu = menuOpen;
+  if (menuOpen && !e.target.closest(".menu")) menuOpen = false;
+  if (e.target.closest("[data-close], [data-backdrop]")) { openId = null; render(); return; }
+  const inner = e.target.closest(".panel [data-open]");
+  if (inner) { openId = inner.dataset.open; view = "board"; render(); return; }
+  if (e.target.closest(".panel")) return;
+  const opener = e.target.closest("[data-open]");
+  if (opener) { openId = opener.dataset.open; view = "board"; render(); return; }
+  if (wasMenu) render();
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "board") { boardId = e.target.value; openId = null; q = ""; render(); return; }
+  if (e.target.dataset.move && openId) {
+    const found = findCard(openId);
+    found.card[e.target.dataset.move] = e.target.value;
+    render();
+    return;
+  }
+  if (e.target.dataset.check) {
+    const [id, idx] = e.target.dataset.check.split(":");
+    const found = findCard(id);
+    found.card.checklist[+idx].done = e.target.checked;
+    render();
+    return;
+  }
+  if (e.target.dataset.cardDone) {
+    const found = findCard(e.target.dataset.cardDone);
+    if (found) found.card.done = e.target.checked;
+    render();
+    return;
+  }
+  if (e.target.dataset.renameInput) {
+    const list = LISTS.find(l => l.id === e.target.dataset.renameInput);
+    if (list) list.name = { ru: e.target.value, en: e.target.value };
+    renaming = null;
+    render();
+    return;
+  }
+  if (e.target.dataset.note) notes[e.target.dataset.note] = e.target.checked;
+  if (e.target.id === "tz") { tz = e.target.value; savePref("tz", tz); }
+  if (e.target.id === "dueClock") { dueClock = e.target.value; savePref("due", dueClock); }
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "q") { q = e.target.value; applyFilter(); }
+  if (e.target.dataset.mdInput === "desc" && openId) {
+    const found = findCard(openId);
+    if (found) found.card.description = e.target.value;
+  }
+  if (e.target.dataset.mdInput === "comment") commentDraft = e.target.value;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && openId) { openId = null; render(); }
+  if (e.key === "/" && view === "board" && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+    e.preventDefault();
+    document.getElementById("q").focus();
+  }
+});
+document.addEventListener("dragstart", (e) => {
+  const card = e.target.closest("[data-card]");
+  if (!card) return;
+  suppressClick = true;
+  e.dataTransfer.setData("text/plain", card.dataset.card);
+  e.dataTransfer.effectAllowed = "move";
+});
+document.addEventListener("dragover", (e) => {
+  const col = e.target.closest(".col");
+  if (!col) return;
+  e.preventDefault();
+  col.classList.add("drop");
+});
+document.addEventListener("dragleave", (e) => {
+  const col = e.target.closest(".col");
+  if (col) col.classList.remove("drop");
+});
+document.addEventListener("drop", (e) => {
+  const col = e.target.closest(".col");
+  if (!col) return;
+  e.preventDefault();
+  document.querySelectorAll(".col.drop").forEach(el => el.classList.remove("drop"));
+  const found = findCard(e.dataTransfer.getData("text/plain"));
+  if (!found || found.board.id !== boardId) return;
+  found.card.list = col.dataset.list;
+  const cards = found.board.cards;
+  cards.splice(cards.indexOf(found.card), 1);
+  cards.push(found.card);
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
