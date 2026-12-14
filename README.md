@@ -13,7 +13,7 @@ Nook is a personal, multi-user, self-hosted kanban: light enough for one househo
 
 ## Run
 
-Go 1.27. Configuration is environment variables. `NOOK_PORT` defaults to `8080`, `NOOK_DATA_DIR` to `/data`.
+Go 1.27. Configuration is environment variables. `NOOK_PORT` defaults to `8080`, `NOOK_DATA_DIR` to `/data`. The UI default is English (`NOOK_DEFAULT_LOCALE`) and `UTC` (`NOOK_DEFAULT_TIMEZONE`). Russian is the other language.
 
 ```bash
 make test

@@ -4,7 +4,7 @@ The product is **nook**. Linen is the baseline. A board is columns of cards. The
 
 Open [design-a-linen.html](design-a-linen.html) in a browser. No build step.
 
-The board header has the board name, search, and the signed-in person. Language and theme are in Settings, opened from that avatar. Theme is Light, Dark, or Auto. Auto follows the system, including when the system changes, and the choice is remembered.
+The board header has the board name, search, and the signed-in person. Language and theme are in Settings, opened from that avatar. The draft opens in English. Russian is the other language in Settings. Theme is Light, Dark, or Auto. Auto follows the system, including when the system changes, and the choice is remembered. The default time zone in the draft is UTC.
 
 «Заменить лампу в прихожей» is an epic. «Снять старый патрон» and «Отвезти старую лампу в переработку» are ordinary cards in the columns, linked to it. The epic shows 1/2 done.
 

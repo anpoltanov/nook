@@ -25,7 +25,9 @@ COPY --from=build --chown=65532:65532 /out/data /data
 VOLUME /data
 ENV NOOK_PORT=8080 \
     NOOK_DATA_DIR=/data \
-    TZ=Europe/Moscow
+    NOOK_DEFAULT_LOCALE=en \
+    NOOK_DEFAULT_TIMEZONE=UTC \
+    TZ=UTC
 EXPOSE 8080
 USER 65532:65532
 

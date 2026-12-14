@@ -23,7 +23,9 @@ The release workflow uses `GITHUB_TOKEN` with `packages: write` to push the imag
 | `NOOK_BASE_URL` | yes | Public https origin, for example `https://nook.example.com`. No path. |
 | `NOOK_PORT` | no | Host port on the LAN. Default `8080`. The process inside the container listens on `8080`. |
 | `NOOK_TAG` | no | Image tag. Default `latest`. |
-| `TZ` | no | Container time zone. Default `Europe/Moscow`. |
+| `NOOK_DEFAULT_LOCALE` | no | Language for a new user. `en` or `ru`. Default `en`. |
+| `NOOK_DEFAULT_TIMEZONE` | no | Time zone for a new user. Default `UTC`. |
+| `TZ` | no | Container clock. Default `UTC`. |
 | `NOOK_LOG_LEVEL` | no | `debug`, `info`, `warn`, or `error`. Default `info`. |
 
 4. Deploy. Do not publish `NOOK_PORT` on the internet. Apache on the same host terminates TLS.
@@ -32,14 +34,7 @@ The named volume `nook_data` is mounted at `/data`. The database file will be `/
 
 The compose file caps the container at one CPU and reserves 32 MB. It does not set a memory limit, so a large import is not killed for memory.
 
-### Webhook
-
-After a successful push to `main`, Actions can POST a Portainer stack webhook so the stack pulls `latest` and recreates the container. Version tags do not call it, because they do not move `latest`.
-
-1. In Portainer, open the stack → Webhooks, and create one.
-2. In GitHub, add a repository secret named `PORTAINER_WEBHOOK_URL` with that URL.
-
-If the secret is empty, the image is still pushed and the workflow succeeds.
+GitHub Actions publishes the image to `ghcr.io`. Portainer deploys `docker-compose.yml` from this repository.
 
 ## Apache
 

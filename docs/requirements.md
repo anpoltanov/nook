@@ -19,7 +19,7 @@ The kanban should feel as small as a single Go process. Finance-control’s extr
 | Client | A PWA first. Web Push to the iPhone lock screen (iOS 16.4 or newer, icon on the Home Screen). A native iOS app is a later possibility. |
 | Realtime | Yes. When one person moves or edits a card, the others see it without reloading. |
 | Database | SQLite. It is the lightest option that still has transactions, backup as a file, and full-text search. HTTP handlers talk to a small store interface, and SQLite is the only implementation that ships. |
-| Languages | English and Russian from the first commit. Chrome strings live in catalogs. Card text is stored as written, so a board can mix both. The language control lives in Settings, not on the board. |
+| Languages | English and Russian from the first commit. Chrome strings live in catalogs. Card text is stored as written, so a board can mix both. The language control lives in Settings, not on the board. The instance default is English. |
 | Look | Linen is the baseline. Light, Dark, and Auto. Auto follows the system theme and updates when the system changes. The choice is saved per user. |
 | Name | **nook**. Repo and image slug `nook`. Decided. |
 | Highlighting | Due date only. Overdue: red edge and a badge. Due today or within two days: amber edge. No tag-colored edge. A finished card keeps normal type and gets a small green check. It is not greyed and not washed green. Tag-colored edges, per-board rules, and “only my cards” are later options. |
@@ -277,7 +277,7 @@ Files live on the volume, under `/data/files/<board>/<id>`, named by id. The ori
 
 ## Languages
 
-- Catalogs `en.json` and `ru.json`, wired before any screen is built. The user has a locale. The instance default is an open question (recommend `ru` for this household, with English one tap away).
+- Catalogs `en.json` and `ru.json`, wired before any screen is built. The user has a locale. The instance default is English (`NOOK_DEFAULT_LOCALE=en`). Russian is the other catalog. A user changes the language in Settings.
 - Russian plurals go through `Intl.PluralRules` (1 карточка, 2 карточки, 5 карточек). English plural logic will read as broken Russian.
 - Dates and times use the user locale and time zone. Store UTC.
 - Card titles, descriptions, comments, and tag names are user content. The language toggle does not translate them.
@@ -430,7 +430,7 @@ Match the SANE workflow and the finance-control Portainer layout.
 - `deploy/compose.yml` lives in the GitHub repo. Portainer adds the stack from that repo (Git repository stack), not from a file copied by hand. The container listens on 8080. The published host port is `${NOOK_PORT:-8080}`.
 - Every setting is an environment variable. No config file is required to boot. `NOOK_BASE_URL` is the public https origin (Web Push and links in notifications). It is not a question left open in this spec. Portainer stores the values as stack env.
 - TLS stays on the Apache host. The container speaks HTTP on the LAN. Do not publish the host port on the internet. Trusted host, secure cookies, and HSTS belong on that vhost. See `deploy/apache/nook.conf`.
-- After a successful image push, GitHub Actions calls the Portainer stack webhook (`PORTAINER_WEBHOOK_URL`, a GitHub secret) so the stack pulls `:latest` and recreates the container. The webhook is created once in the stack’s webhook setting in Portainer. If the secret is empty, the workflow still pushes the image and does not fail the build.
+- GitHub Actions publishes the image to `ghcr.io`. Portainer deploys the compose file from the repository.
 - First admin: `docker exec <container> /app/nook user add andrey --admin`.
 - VAPID keys are created on first boot into `/data` if env does not supply them.
 
@@ -442,7 +442,9 @@ services:
       - "${NOOK_PORT:-8080}:8080"
     environment:
       NOOK_BASE_URL: ${NOOK_BASE_URL:?set the public https origin}
-      TZ: ${TZ:-Europe/Moscow}
+      NOOK_DEFAULT_LOCALE: ${NOOK_DEFAULT_LOCALE:-en}
+      NOOK_DEFAULT_TIMEZONE: ${NOOK_DEFAULT_TIMEZONE:-UTC}
+      TZ: ${TZ:-UTC}
       DATA_DIR: /data
     volumes:
       - nook_data:/data
@@ -503,6 +505,6 @@ These were open and are now accepted.
 | License | MIT, same as `sane_php_frontend`. |
 | Open WebUI | Only the admin's token is connected at first. Other people use the PWA. Tokens stay per user. |
 | Due push | 09:00 in the user’s time zone on the due date. They can change the time in Settings. “Day before” exists and starts off. |
-| Locale and zone | Russian UI, `Europe/Moscow`, each overridable in Settings. |
+| Locale and zone | English UI and `UTC`. A user overrides both in Settings. The instance defaults are `NOOK_DEFAULT_LOCALE` (`en`) and `NOOK_DEFAULT_TIMEZONE` (`UTC`). |
 
 No open questions remain.

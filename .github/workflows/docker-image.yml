@@ -100,21 +100,3 @@ jobs:
           # Keep the attestation on GitHub. Pushing it to GHCR adds untagged
           # and sha256-* package versions (referrers-tag fallback).
           push-to-registry: false
-
-      - name: Call Portainer stack webhook
-        # Only main moves :latest, which is what the stack pulls.
-        # secrets cannot be read from `if`, so an empty secret no-ops.
-        if: github.ref == 'refs/heads/main'
-        env:
-          PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
-        run: |
-          if [ -z "${PORTAINER_WEBHOOK_URL}" ]; then
-            echo "PORTAINER_WEBHOOK_URL is not set; image was pushed and Portainer was not called."
-            exit 0
-          fi
-          code=$(curl --silent --output /tmp/portainer-webhook.txt --write-out '%{http_code}' --max-time 30 --request POST "${PORTAINER_WEBHOOK_URL}")
-          if [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; then
-            echo "Portainer webhook returned HTTP ${code}"
-            exit 1
-          fi
-          echo "Portainer webhook returned HTTP ${code}"

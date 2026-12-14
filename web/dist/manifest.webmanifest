@@ -2,7 +2,7 @@
   "name": "nook",
   "short_name": "nook",
   "description": "A small kanban for the household.",
-  "lang": "ru",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

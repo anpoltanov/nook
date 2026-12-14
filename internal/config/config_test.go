@@ -10,6 +10,8 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("NOOK_BASE_URL", "")
 	t.Setenv("NOOK_DATA_DIR", "")
 	t.Setenv("NOOK_LOG_LEVEL", "")
+	t.Setenv("NOOK_DEFAULT_LOCALE", "")
+	t.Setenv("NOOK_DEFAULT_TIMEZONE", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -27,6 +29,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.LogLevel != slog.LevelInfo {
 		t.Fatalf("level %v", cfg.LogLevel)
 	}
+	if cfg.DefaultLocale != "en" {
+		t.Fatalf("locale %q", cfg.DefaultLocale)
+	}
+	if cfg.DefaultTimezone != "UTC" {
+		t.Fatalf("timezone %q", cfg.DefaultTimezone)
+	}
 	if cfg.Addr() != ":8080" {
 		t.Fatalf("addr %q", cfg.Addr())
 	}
@@ -43,6 +51,8 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("NOOK_BASE_URL", "https://nook.example/")
 	t.Setenv("NOOK_DATA_DIR", "data")
 	t.Setenv("NOOK_LOG_LEVEL", "debug")
+	t.Setenv("NOOK_DEFAULT_LOCALE", "ru")
+	t.Setenv("NOOK_DEFAULT_TIMEZONE", "Europe/Moscow")
 
 	cfg, err := Load()
 	if err != nil {
@@ -59,6 +69,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.LogLevel != slog.LevelDebug {
 		t.Fatalf("level %v", cfg.LogLevel)
+	}
+	if cfg.DefaultLocale != "ru" || cfg.DefaultTimezone != "Europe/Moscow" {
+		t.Fatalf("locale/zone %+v", cfg)
 	}
 	if cfg.HealthURL() != "http://127.0.0.1:9090/healthz" {
 		t.Fatalf("health url %q", cfg.HealthURL())
@@ -78,6 +91,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"base query", map[string]string{"NOOK_BASE_URL": "https://nook.example?x=1"}},
 		{"base user", map[string]string{"NOOK_BASE_URL": "https://user:pass@nook.example"}},
 		{"level", map[string]string{"NOOK_LOG_LEVEL": "verbose"}},
+		{"locale", map[string]string{"NOOK_DEFAULT_LOCALE": "fr"}},
+		{"timezone", map[string]string{"NOOK_DEFAULT_TIMEZONE": "Not/AZone"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -85,6 +100,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 			t.Setenv("NOOK_BASE_URL", "")
 			t.Setenv("NOOK_DATA_DIR", "")
 			t.Setenv("NOOK_LOG_LEVEL", "")
+			t.Setenv("NOOK_DEFAULT_LOCALE", "")
+			t.Setenv("NOOK_DEFAULT_TIMEZONE", "")
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}

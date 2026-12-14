@@ -11,12 +11,15 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
-	defaultPort    = 8080
-	defaultDataDir = "/data"
-	defaultLevel   = slog.LevelInfo
+	defaultPort     = 8080
+	defaultDataDir  = "/data"
+	defaultLevel    = slog.LevelInfo
+	defaultLocale   = "en"
+	defaultTimezone = "UTC"
 )
 
 // Config is everything the process needs in order to boot.
@@ -32,6 +35,12 @@ type Config struct {
 	DataDir string
 	// LogLevel is NOOK_LOG_LEVEL: debug, info, warn, or error. Default info.
 	LogLevel slog.Level
+	// DefaultLocale is the UI language for a new user (NOOK_DEFAULT_LOCALE).
+	// en or ru. Default en. A user can change it in Settings.
+	DefaultLocale string
+	// DefaultTimezone is the time zone for a new user (NOOK_DEFAULT_TIMEZONE).
+	// An IANA name. Default UTC. A user can change it in Settings.
+	DefaultTimezone string
 }
 
 // Addr is the address http.Server should bind.
@@ -49,7 +58,8 @@ func (c Config) HealthURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/healthz", c.Port)
 }
 
-// Load reads NOOK_PORT, NOOK_BASE_URL, NOOK_DATA_DIR, and NOOK_LOG_LEVEL.
+// Load reads NOOK_PORT, NOOK_BASE_URL, NOOK_DATA_DIR, NOOK_LOG_LEVEL,
+// NOOK_DEFAULT_LOCALE, and NOOK_DEFAULT_TIMEZONE.
 func Load() (Config, error) {
 	port, err := parsePort(os.Getenv("NOOK_PORT"))
 	if err != nil {
@@ -67,11 +77,21 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	locale, err := parseLocale(os.Getenv("NOOK_DEFAULT_LOCALE"))
+	if err != nil {
+		return Config{}, err
+	}
+	zone, err := parseTimezone(os.Getenv("NOOK_DEFAULT_TIMEZONE"))
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
-		Port:     port,
-		BaseURL:  base,
-		DataDir:  dir,
-		LogLevel: level,
+		Port:            port,
+		BaseURL:         base,
+		DataDir:         dir,
+		LogLevel:        level,
+		DefaultLocale:   locale,
+		DefaultTimezone: zone,
 	}, nil
 }
 
@@ -122,6 +142,28 @@ func parseDataDir(raw string) (string, error) {
 		return defaultDataDir, nil
 	}
 	return filepath.Clean(raw), nil
+}
+
+func parseLocale(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "en":
+		return defaultLocale, nil
+	case "ru":
+		return "ru", nil
+	default:
+		return "", fmt.Errorf("NOOK_DEFAULT_LOCALE: must be en or ru")
+	}
+}
+
+func parseTimezone(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return defaultTimezone, nil
+	}
+	if _, err := time.LoadLocation(raw); err != nil {
+		return "", fmt.Errorf("NOOK_DEFAULT_TIMEZONE: must be an IANA time zone name")
+	}
+	return raw, nil
 }
 
 func parseLevel(raw string) (slog.Level, error) {

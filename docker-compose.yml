@@ -15,7 +15,9 @@ services:
       NOOK_DATA_DIR: /data
       NOOK_BASE_URL: ${NOOK_BASE_URL:?set the public https origin}
       NOOK_LOG_LEVEL: ${NOOK_LOG_LEVEL:-info}
-      TZ: ${TZ:-Europe/Moscow}
+      NOOK_DEFAULT_LOCALE: ${NOOK_DEFAULT_LOCALE:-en}
+      NOOK_DEFAULT_TIMEZONE: ${NOOK_DEFAULT_TIMEZONE:-UTC}
+      TZ: ${TZ:-UTC}
     volumes:
       - nook_data:/data
     restart: unless-stopped
