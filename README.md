@@ -2,7 +2,7 @@
 
 Nook is a personal, multi-user, self-hosted kanban: light enough for one household, with access for people and for models on Open WebUI, Web Push notifications, and a Wekan import. The planned stack is Go, SQLite, and a Preact PWA, shipped as a single Docker image built by GitHub Actions and published to ghcr.io, then deployed in Portainer.
 
-**Status:** accounts, and the board, column, and card API. The page is still a placeholder. Requirements are approved.
+**Status:** accounts, the board API, and the Linen board. Requirements are approved.
 
 ## Docs
 

@@ -1,0 +1,119 @@
+import { useEffect, useState } from "preact/hooks"
+import { api } from "./api.js"
+import { applyTheme, loadLocale, t, watchTheme } from "./i18n.js"
+import { BoardPage } from "./board.jsx"
+import { BoardList, Login, People, Profile, Settings, Setup } from "./pages.jsx"
+
+export function App() {
+  const [user, setUser] = useState(null)
+  const [ready, setReady] = useState(false)
+  const [setupNeeded, setSetupNeeded] = useState(false)
+  const [route, setRoute] = useState(location.pathname)
+  const [locale, setLocale] = useState("en")
+
+  function go(path) {
+    if (location.pathname !== path) history.pushState({}, "", path)
+    setRoute(path)
+  }
+
+  useEffect(() => {
+    const onPop = () => setRoute(location.pathname)
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
+  }, [])
+
+  useEffect(() => {
+    let stop = false
+    ;(async () => {
+      const me = await api("/api/v1/me")
+      if (me.status === 200) {
+        await loadLocale(me.data.locale || "en")
+        applyTheme(me.data.theme || "auto")
+        if (!stop) {
+          setUser(me.data)
+          setLocale(me.data.locale || "en")
+        }
+      } else {
+        await loadLocale("en")
+        const setup = await api("/api/v1/setup")
+        if (!stop) setSetupNeeded(!!setup.data?.needed)
+      }
+      if (!stop) setReady(true)
+    })()
+    return () => { stop = true }
+  }, [])
+
+  useEffect(() => watchTheme(() => user?.theme || "auto"), [user])
+
+  async function refreshUser(next) {
+    if (next) {
+      await loadLocale(next.locale || "en")
+      applyTheme(next.theme || "auto")
+      setLocale(next.locale || "en")
+      setUser(next)
+      return
+    }
+    const me = await api("/api/v1/me")
+    if (me.status === 200) await refreshUser(me.data)
+  }
+
+  if (!ready) return <main><p class="note">{t("common.loading")}</p></main>
+
+  if (!user) {
+    if (setupNeeded && (route === "/setup" || route === "/")) {
+      return <Setup onDone={async (created) => { setSetupNeeded(false); await refreshUser(created); go("/") }} />
+    }
+    return <Login onDone={async (created) => { await refreshUser(created); go("/") }} />
+  }
+
+  const boardMatch = route.match(/^\/boards\/(\d+)$/)
+  let page
+  if (route === "/settings") page = <Settings user={user} onUser={refreshUser} locale={locale} />
+  else if (route === "/profile") page = <Profile user={user} onUser={refreshUser} locale={locale} />
+  else if (route === "/people" && user.is_admin) page = <People locale={locale} />
+  else if (boardMatch) page = <BoardPage id={boardMatch[1]} user={user} locale={locale} go={go} />
+  else page = <BoardList locale={locale} go={go} />
+
+  return (
+    <>
+      <Shell user={user} route={route} go={go} onLogout={async () => {
+        await api("/api/v1/auth/logout", { method: "POST", body: {} })
+        setUser(null)
+        go("/login")
+      }} />
+      {page}
+    </>
+  )
+}
+
+function Shell({ user, route, go, onLogout }) {
+  const [open, setOpen] = useState(false)
+  const onBoard = /^\/boards\/\d+$/.test(route)
+  return (
+    <header class="top">
+      <button type="button" class="mark" onClick={() => go("/")}>nook</button>
+      {onBoard ? <button type="button" class="ghost" onClick={() => go("/")}>{t("board.back")}</button> : <span class="board-name">{titleFor(route)}</span>}
+      <span class="spacer" />
+      <div class="menu-wrap">
+        <button type="button" class="av" style={{ background: "#3c4f8a" }} aria-expanded={open} aria-label={t("nav.menu")} onClick={() => setOpen((v) => !v)}>
+          {(user.display_name || user.username || "?").trim().slice(0, 1).toUpperCase()}
+        </button>
+        {open && (
+          <div class="menu" role="menu">
+            <button type="button" onClick={() => { setOpen(false); go("/profile") }}>{t("nav.profile")}</button>
+            <button type="button" onClick={() => { setOpen(false); go("/settings") }}>{t("nav.settings")}</button>
+            {user.is_admin && <button type="button" onClick={() => { setOpen(false); go("/people") }}>{t("nav.people")}</button>}
+            <button type="button" onClick={() => { setOpen(false); onLogout() }}>{t("logout")}</button>
+          </div>
+        )}
+      </div>
+    </header>
+  )
+}
+
+function titleFor(route) {
+  if (route === "/settings") return t("settings.title")
+  if (route === "/profile") return t("profile.title")
+  if (route === "/people") return t("users.title")
+  return t("boards.title")
+}

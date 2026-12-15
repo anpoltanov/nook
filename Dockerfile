@@ -3,6 +3,14 @@
 # The compiler runs on the builder machine and cross-compiles a static
 # binary. The final stage is distroless static: CA certificates, zone data,
 # and a non-root user, with no shell and no package manager.
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web
+
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
 FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS build
 
 ARG TARGETOS
@@ -12,6 +20,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=web /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags='-s -w' -o /out/nook ./cmd/nook \
     && mkdir -p /out/data

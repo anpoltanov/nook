@@ -7,3 +7,4 @@ data
 .env
 .env.*
 **/*_test.go
+web/node_modules

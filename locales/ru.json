@@ -94,6 +94,7 @@
   "users.disabled": "Отключена",
   "users.username": "Имя пользователя",
   "users.password": "Пароль",
+  "members.role": "Роль",
   "users.created": "Учётная запись создана.",
   "common.save": "Сохранить",
   "common.cancel": "Отмена",
