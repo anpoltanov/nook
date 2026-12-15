@@ -27,6 +27,10 @@ The release workflow uses `GITHUB_TOKEN` with `packages: write` to push the imag
 | `NOOK_DEFAULT_TIMEZONE` | no | Time zone for a new user. Default `UTC`. |
 | `TZ` | no | Container clock. Default `UTC`. |
 | `NOOK_LOG_LEVEL` | no | `debug`, `info`, `warn`, or `error`. Default `info`. |
+| `NOOK_BOOTSTRAP_USERNAME` | no | First admin, used only when the database has no users. |
+| `NOOK_BOOTSTRAP_PASSWORD` | no | Password for that account. Required when the username is set. |
+| `NOOK_BOOTSTRAP_DISPLAY_NAME` | no | Display name. Defaults to the username. |
+| `NOOK_COOKIE_SECURE` | no | `true` or `false`. Default follows `NOOK_BASE_URL`: on for https. |
 
 4. Deploy. Do not publish `NOOK_PORT` on the internet. Apache on the same host terminates TLS.
 
@@ -53,3 +57,5 @@ Realtime is Server-Sent Events at `/api/v1/boards/<id>/events`. The vhost turns 
 ## Check
 
 `GET /healthz` returns `{"status":"ok"}` when the process can reach the database. The image healthcheck runs `/app/nook healthcheck`.
+
+The first admin can also be created with `docker exec -e NOOK_PASSWORD=… <container> /app/nook user add andrey --admin`. Login rate limits use the TCP peer. Behind Apache that peer is the proxy, and a separate per-username limit still applies.

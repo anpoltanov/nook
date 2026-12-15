@@ -41,6 +41,22 @@ type Config struct {
 	// DefaultTimezone is the time zone for a new user (NOOK_DEFAULT_TIMEZONE).
 	// An IANA name. Default UTC. A user can change it in Settings.
 	DefaultTimezone string
+	// BootstrapUsername, BootstrapPassword, and BootstrapDisplayName create the
+	// first admin when the database has no users (NOOK_BOOTSTRAP_*).
+	// Leave them empty to use `nook user add` or POST /api/v1/setup instead.
+	BootstrapUsername    string
+	BootstrapPassword    string
+	BootstrapDisplayName string
+	cookieSecure         *bool
+}
+
+// CookieSecure reports whether the session cookie should set Secure.
+// NOOK_COOKIE_SECURE overrides the default, which follows an https NOOK_BASE_URL.
+func (c Config) CookieSecure() bool {
+	if c.cookieSecure != nil {
+		return *c.cookieSecure
+	}
+	return strings.HasPrefix(c.BaseURL, "https://")
 }
 
 // Addr is the address http.Server should bind.
@@ -59,7 +75,8 @@ func (c Config) HealthURL() string {
 }
 
 // Load reads NOOK_PORT, NOOK_BASE_URL, NOOK_DATA_DIR, NOOK_LOG_LEVEL,
-// NOOK_DEFAULT_LOCALE, and NOOK_DEFAULT_TIMEZONE.
+// NOOK_DEFAULT_LOCALE, NOOK_DEFAULT_TIMEZONE, NOOK_COOKIE_SECURE, and
+// NOOK_BOOTSTRAP_USERNAME, NOOK_BOOTSTRAP_PASSWORD, NOOK_BOOTSTRAP_DISPLAY_NAME.
 func Load() (Config, error) {
 	port, err := parsePort(os.Getenv("NOOK_PORT"))
 	if err != nil {
@@ -85,14 +102,37 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	secure, err := parseCookieSecure(os.Getenv("NOOK_COOKIE_SECURE"))
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
-		Port:            port,
-		BaseURL:         base,
-		DataDir:         dir,
-		LogLevel:        level,
-		DefaultLocale:   locale,
-		DefaultTimezone: zone,
+		Port:                 port,
+		BaseURL:              base,
+		DataDir:              dir,
+		LogLevel:             level,
+		DefaultLocale:        locale,
+		DefaultTimezone:      zone,
+		BootstrapUsername:    strings.TrimSpace(os.Getenv("NOOK_BOOTSTRAP_USERNAME")),
+		BootstrapPassword:    os.Getenv("NOOK_BOOTSTRAP_PASSWORD"),
+		BootstrapDisplayName: strings.TrimSpace(os.Getenv("NOOK_BOOTSTRAP_DISPLAY_NAME")),
+		cookieSecure:         secure,
 	}, nil
+}
+
+func parseCookieSecure(raw string) (*bool, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return nil, nil
+	case "1", "true", "yes", "on":
+		v := true
+		return &v, nil
+	case "0", "false", "no", "off":
+		v := false
+		return &v, nil
+	default:
+		return nil, fmt.Errorf("NOOK_COOKIE_SECURE: must be true or false")
+	}
 }
 
 func parsePort(raw string) (int, error) {

@@ -12,6 +12,10 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("NOOK_LOG_LEVEL", "")
 	t.Setenv("NOOK_DEFAULT_LOCALE", "")
 	t.Setenv("NOOK_DEFAULT_TIMEZONE", "")
+	t.Setenv("NOOK_COOKIE_SECURE", "")
+	t.Setenv("NOOK_BOOTSTRAP_USERNAME", "")
+	t.Setenv("NOOK_BOOTSTRAP_PASSWORD", "")
+	t.Setenv("NOOK_BOOTSTRAP_DISPLAY_NAME", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -34,6 +38,12 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.DefaultTimezone != "UTC" {
 		t.Fatalf("timezone %q", cfg.DefaultTimezone)
+	}
+	if cfg.CookieSecure() {
+		t.Fatal("cookie secure default")
+	}
+	if cfg.BootstrapUsername != "" || cfg.BootstrapPassword != "" {
+		t.Fatalf("bootstrap %+v", cfg)
 	}
 	if cfg.Addr() != ":8080" {
 		t.Fatalf("addr %q", cfg.Addr())
@@ -73,6 +83,9 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.DefaultLocale != "ru" || cfg.DefaultTimezone != "Europe/Moscow" {
 		t.Fatalf("locale/zone %+v", cfg)
 	}
+	if !cfg.CookieSecure() {
+		t.Fatal("https base url should set a secure cookie")
+	}
 	if cfg.HealthURL() != "http://127.0.0.1:9090/healthz" {
 		t.Fatalf("health url %q", cfg.HealthURL())
 	}
@@ -93,6 +106,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"level", map[string]string{"NOOK_LOG_LEVEL": "verbose"}},
 		{"locale", map[string]string{"NOOK_DEFAULT_LOCALE": "fr"}},
 		{"timezone", map[string]string{"NOOK_DEFAULT_TIMEZONE": "Not/AZone"}},
+		{"cookie", map[string]string{"NOOK_COOKIE_SECURE": "maybe"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,6 +123,18 @@ func TestLoadRejectsBadValues(t *testing.T) {
 				t.Fatal("expected error")
 			}
 		})
+	}
+}
+
+func TestCookieSecureOverride(t *testing.T) {
+	t.Setenv("NOOK_BASE_URL", "https://nook.example")
+	t.Setenv("NOOK_COOKIE_SECURE", "false")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CookieSecure() {
+		t.Fatal("explicit false should win over https")
 	}
 }
 
