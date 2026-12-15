@@ -120,4 +120,26 @@ type Store interface {
 	LookupAPIToken(ctx context.Context, tokenHash string) (APIToken, User, error)
 	RevokeAPIToken(ctx context.Context, userID, id int64) error
 	TouchAPIToken(ctx context.Context, id int64, seen time.Time) error
+
+	CreateBoard(ctx context.Context, actor Actor, title string) (Board, error)
+	ListBoards(ctx context.Context, userID int64) ([]Board, error)
+	LoadBoard(ctx context.Context, boardID, userID int64) (BoardView, error)
+	// BoardAccess is the caller's role and the board version. Missing membership
+	// is ErrNotFound, including when the board does not exist.
+	BoardAccess(ctx context.Context, boardID, userID int64) (role string, version int64, err error)
+	Members(ctx context.Context, boardID, userID int64) ([]Member, error)
+	UpdateBoard(ctx context.Context, actor Actor, boardID int64, title string) (Board, error)
+
+	AddMember(ctx context.Context, actor Actor, boardID int64, username, role string) (Member, error)
+	UpdateMember(ctx context.Context, actor Actor, boardID, userID int64, role string) (Member, error)
+	RemoveMember(ctx context.Context, actor Actor, boardID, userID int64) error
+
+	AddColumn(ctx context.Context, actor Actor, boardID int64, title string) (Column, int64, error)
+	RenameColumn(ctx context.Context, actor Actor, columnID int64, title string) (Column, int64, error)
+	MoveColumn(ctx context.Context, actor Actor, columnID int64, beforeID *int64) (boardID, version int64, err error)
+	RemoveColumn(ctx context.Context, actor Actor, columnID int64, targetID *int64) (boardID, version int64, err error)
+
+	CreateCard(ctx context.Context, actor Actor, in NewCard) (Card, int64, error)
+	UpdateCard(ctx context.Context, actor Actor, cardID int64, patch CardPatch) (Card, int64, error)
+	MoveCard(ctx context.Context, actor Actor, cardID, listID int64, beforeID *int64, version int64) (Card, int64, error)
 }

@@ -32,7 +32,7 @@ func writeFieldError(w http.ResponseWriter, field string) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
@@ -50,21 +50,28 @@ func (s *server) writeStoreErr(w http.ResponseWriter, r *http.Request, err error
 	if err == nil {
 		return false
 	}
+	var target *store.TargetRequiredError
+	var fe *auth.FieldError
 	switch {
+	case errors.As(err, &target):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "target_required", "cards": target.Cards})
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, store.ErrLastAdmin):
 		writeError(w, http.StatusConflict, "last_admin")
-	case errors.Is(err, store.ErrConflict):
-		writeError(w, http.StatusConflict, "conflict")
+	case errors.Is(err, store.ErrLastOwner):
+		writeError(w, http.StatusConflict, "last_owner")
+	case errors.Is(err, store.ErrLastColumn):
+		writeError(w, http.StatusConflict, "last_column")
+	case errors.Is(err, store.ErrForbidden):
+		writeError(w, http.StatusForbidden, "forbidden")
 	case errors.Is(err, store.ErrDisabled):
 		writeError(w, http.StatusForbidden, "disabled")
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict")
+	case errors.As(err, &fe):
+		writeFieldError(w, fe.Field)
 	default:
-		var fe *auth.FieldError
-		if errors.As(err, &fe) {
-			writeFieldError(w, fe.Field)
-			return true
-		}
 		s.log.Error("request failed", "err", err.Error(), "path", r.URL.Path)
 		writeError(w, http.StatusInternalServerError, "internal")
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/anpoltanov/nook/internal/auth"
+	"github.com/anpoltanov/nook/internal/live"
 	"github.com/anpoltanov/nook/internal/store"
 )
 
@@ -45,6 +46,7 @@ type server struct {
 	bearerFail *limiter
 	dummyOnce  sync.Once
 	dummy      string
+	hub        *live.Hub
 }
 
 // New returns the root handler.
@@ -87,6 +89,7 @@ func New(log *slog.Logger, st store.Store, assets fs.FS, opt Options) http.Handl
 		ips:        newLimiter(ipMax, window),
 		bearer:     newLimiter(bearerMax, time.Minute),
 		bearerFail: newLimiter(60, time.Minute),
+		hub:        live.New(),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +109,22 @@ func New(log *slog.Logger, st store.Store, assets fs.FS, opt Options) http.Handl
 	mux.HandleFunc("POST /api/v1/users", s.createUser)
 	mux.HandleFunc("PATCH /api/v1/users/{id}", s.patchUser)
 	mux.HandleFunc("GET /api/v1/i18n/{locale}", s.catalog)
+	mux.HandleFunc("GET /api/v1/boards", s.listBoards)
+	mux.HandleFunc("POST /api/v1/boards", s.createBoard)
+	mux.HandleFunc("GET /api/v1/boards/{id}", s.getBoard)
+	mux.HandleFunc("PATCH /api/v1/boards/{id}", s.patchBoard)
+	mux.HandleFunc("GET /api/v1/boards/{id}/events", s.boardEvents)
+	mux.HandleFunc("POST /api/v1/boards/{id}/members", s.addMember)
+	mux.HandleFunc("PATCH /api/v1/boards/{id}/members/{userID}", s.updateMember)
+	mux.HandleFunc("DELETE /api/v1/boards/{id}/members/{userID}", s.removeMember)
+	mux.HandleFunc("POST /api/v1/boards/{id}/lists", s.addColumn)
+	mux.HandleFunc("PATCH /api/v1/lists/{id}", s.renameColumn)
+	mux.HandleFunc("POST /api/v1/lists/{id}/move", s.moveColumn)
+	mux.HandleFunc("POST /api/v1/lists/{id}/remove", s.removeColumn)
+	mux.HandleFunc("POST /api/v1/boards/{id}/cards", s.createCard)
+	mux.HandleFunc("PATCH /api/v1/cards/{id}", s.updateCard)
+	mux.HandleFunc("POST /api/v1/cards/{id}/move", s.moveCard)
+	mux.HandleFunc("POST /api/v1/preview/markdown", s.previewMarkdown)
 	mux.Handle("GET /", http.FileServer(http.FS(assets)))
 	return securityHeaders(logRequests(log, mux))
 }

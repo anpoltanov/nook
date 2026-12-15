@@ -11,4 +11,24 @@ var (
 	ErrDisabled = errors.New("disabled")
 	// ErrLastAdmin is a change that would leave the instance with no active admin.
 	ErrLastAdmin = errors.New("last admin")
+	// ErrForbidden is a member without the role the action needs.
+	ErrForbidden = errors.New("forbidden")
+	// ErrLastColumn is an attempt to remove the only column on a board.
+	ErrLastColumn = errors.New("last column")
+	// ErrLastOwner is a change that would leave a board with no owner.
+	ErrLastOwner = errors.New("last owner")
 )
+
+// TargetRequiredError means a column still has cards and the caller did not
+// name the column that should receive them.
+type TargetRequiredError struct {
+	Cards int
+}
+
+func (e *TargetRequiredError) Error() string {
+	return "target column required"
+}
+
+func (e *TargetRequiredError) Unwrap() error {
+	return ErrConflict
+}
