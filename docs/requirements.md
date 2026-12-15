@@ -1,15 +1,10 @@
 # Family kanban — requirements
 
-**Status: Approved.** Andrey has read this and approved it, including the review changes in this version: columns can be added, renamed, reordered, and removed; the done flag is never set by moving a card; descriptions and comments are Markdown; Wekan import has an admin screen as well as the CLI; deploy config is environment variables, including the published port and `NOOK_BASE_URL`. Defaults that were still open are accepted below.
+**Status: Approved.** This version includes the review changes: columns can be added, renamed, reordered, and removed; the done flag is never set by moving a card; descriptions and comments are Markdown; Wekan import has an admin screen as well as the CLI; deploy config is environment variables, including the published port and `NOOK_BASE_URL`. Defaults that were still open are accepted below.
 
-Design notes for a private kanban for Andrey and his household (about ten people). It replaces Wekan. No repository exists yet; this is the spec to build from.
+Design notes for a private kanban for one household (about ten people). It replaces Wekan. This is the spec.
 
-He already ships two shapes we should copy the *deploy* half of, and not the weight of:
-
-- [sane_php_frontend](https://github.com/anpoltanov/sane_php_frontend) — Symfony, image `ghcr.io/anpoltanov/sane_php_frontend:latest`, GitHub Actions on `master`, Portainer compose.
-- [finance-control](https://github.com/anpoltanov/finance-control) — Django, Postgres, a scheduler container, React PWA, Apache TLS on another host, HTTP on port 8080 inside the LAN. It also has a local MCP server that stays off the public container.
-
-The kanban should feel as small as a single Go process. Finance-control’s extra database and extra container are the wrong template for ten people and one board server.
+The kanban should feel as small as a single Go process. A second database and a second container are the wrong shape for ten people and one board server.
 
 ## Decisions
 
@@ -19,7 +14,7 @@ The kanban should feel as small as a single Go process. Finance-control’s extr
 | Client | A PWA first. Web Push to the iPhone lock screen (iOS 16.4 or newer, icon on the Home Screen). A native iOS app is a later possibility. |
 | Realtime | Yes. When one person moves or edits a card, the others see it without reloading. |
 | Database | SQLite. It is the lightest option that still has transactions, backup as a file, and full-text search. HTTP handlers talk to a small store interface, and SQLite is the only implementation that ships. |
-| Languages | English and Russian from the first commit. Chrome strings live in catalogs. Card text is stored as written, so a board can mix both. The language control lives in Settings, not on the board. |
+| Languages | English and Russian from the first commit. Chrome strings live in catalogs. Card text is stored as written, so a board can mix both. The language control lives in Settings, not on the board. The instance default is English. |
 | Look | Linen is the baseline. Light, Dark, and Auto. Auto follows the system theme and updates when the system changes. The choice is saved per user. |
 | Name | **nook**. Repo and image slug `nook`. Decided. |
 | Highlighting | Due date only. Overdue: red edge and a badge. Due today or within two days: amber edge. No tag-colored edge. A finished card keeps normal type and gets a small green check. It is not greyed and not washed green. Tag-colored edges, per-board rules, and “only my cards” are later options. |
@@ -37,10 +32,10 @@ The product name is **nook**. Examples below use that. The names that were consi
 
 - A fast board of columns and cards, with drag and drop, shared by the family, with a separate member list on each board.
 - Cards that can carry a due date, a done flag, a title, tags, a description, checklists, assignees, an epic link, comments, attachments, and custom fields.
-- Models on his own Open WebUI can read, create, edit, and move cards, as a named user, with that user’s board rights.
+- Models on Open WebUI can read, create, edit, and move cards, as a named user, with that user’s board rights.
 - Due dates, mentions, and assignments reach an iPhone lock screen.
-- One container, one volume, Portainer, image on `ghcr.io`, built by GitHub Actions the way the SANE app is built.
-- Idle memory low enough that this app is the quiet neighbor of finance-control, not another Postgres.
+- One container, one volume, Portainer. GitHub Actions publishes the image to `ghcr.io`.
+- Idle memory low enough to sit beside the other containers. One SQLite file, no second database process.
 
 ## Non-goals
 
@@ -55,7 +50,7 @@ The product name is **nook**. Examples below use that. The names that were consi
 
 Two layers.
 
-**Instance.** An admin (Andrey) creates accounts. There is no public registration. Admin manages users and can move board ownership if someone is locked out. Admin does not silently read a board they are not a member of.
+**Instance.** An admin creates accounts. There is no public registration. Admin manages users and can move board ownership if someone is locked out. Admin does not silently read a board they are not a member of.
 
 **Board.** Membership is explicit.
 
@@ -146,7 +141,7 @@ Both are real screens, opened from the user’s avatar. The board header has no 
 
 ## Import from Wekan
 
-He has a working Wekan and can export when he wants. A full import is part of the first version. It must bring across cards, attachment files, comments, checklists, labels as tags, board members, assignees, due dates, done flags, custom fields, and parent links where Wekan has them.
+A working Wekan can be exported when needed. A full import is part of the first version. It must bring across cards, attachment files, comments, checklists, labels as tags, board members, assignees, due dates, done flags, custom fields, and parent links where Wekan has them.
 
 One importer, two doors. The CLI and the admin screen call the same code. The screen is required, not a later extra.
 
@@ -167,7 +162,7 @@ The CLI is the same steps without the page.
 2. A live pull: Wekan base URL plus an admin token, and the importer downloads each file.
 3. A Mongo dump, GridFS or the on-disk attachment path, when that is how this instance stores files.
 
-He can export on demand, so the first two are the normal paths. The dump is there so a file the API will not hand over can still come across. All three belong in this tool. A full import includes the files.
+An export on demand is available, so the first two are the normal paths. The dump is there so a file the API will not hand over can still come across. All three belong in this tool. A full import includes the files.
 
 **Swimlanes.** This app has none. Wekan rows are not imported as rows. Each card’s swimlane title is copied on as a tag, created on the board if needed. Wekan’s default swimlane, usually titled `Default`, is skipped so it does not tag every card. `--no-swimlane-tags` drops that step and keeps only real labels.
 
@@ -193,16 +188,16 @@ Required. Ten people, one board open in the kitchen and on a phone.
 - Presence cursors and “X is typing” are out of scope.
 - Apache in front must not buffer the event stream (`flushpackets=on`, `enablereuse=off` on that path).
 
-SSE keeps one process and works through the Apache he already uses. A WebSocket is a later swap behind the same event hub if SSE proves awkward on that proxy.
+SSE keeps one process and works through the Apache in front of the app. A WebSocket is a later swap behind the same event hub if SSE proves awkward on that proxy.
 
 ## Open WebUI
 
-His models must read, create, edit, and move cards. Two doors, one service layer, so they cannot drift:
+Models on Open WebUI must read, create, edit, and move cards. Two doors, one service layer, so they cannot drift:
 
 1. **REST plus OpenAPI 3.1** at `/openapi.json`. This is the first wire-up. Open WebUI can register an OpenAPI tool server with a bearer token.
 2. **MCP**, streamable HTTP at `/mcp`, same operations. Use this if that OWUI build speaks MCP natively. If it only speaks OpenAPI, the REST door is enough. Do not run a second copy of the rules in another language.
 
-Token rules, learned from finance-control’s warning about a single shared MCP token:
+Token rules:
 
 - One token per kanban user. The model acts as that person and only on boards they belong to.
 - The token is shown once. The database stores a hash and a short prefix.
@@ -226,7 +221,7 @@ Tool list, kept short on purpose:
 
 Delete and archive are not tools. That is decided. Member changes are not tools either.
 
-**Default for who holds a token:** Andrey’s OWUI uses Andrey’s token. Family members use the PWA. The same token machinery can later sit in someone else’s OWUI session without a redesign.
+**Default for who holds a token:** The admin's Open WebUI uses the admin's token. Other people use the PWA. The same token machinery can later sit in another Open WebUI session without a redesign.
 
 ## Notifications
 
@@ -277,7 +272,7 @@ Files live on the volume, under `/data/files/<board>/<id>`, named by id. The ori
 
 ## Languages
 
-- Catalogs `en.json` and `ru.json`, wired before any screen is built. The user has a locale. The instance default is an open question (recommend `ru` for this household, with English one tap away).
+- Catalogs `en.json` and `ru.json`, wired before any screen is built. The user has a locale. The instance default is English (`NOOK_DEFAULT_LOCALE=en`). Russian is the other catalog. A user changes the language in Settings.
 - Russian plurals go through `Intl.PluralRules` (1 карточка, 2 карточки, 5 карточек). English plural logic will read as broken Russian.
 - Dates and times use the user locale and time zone. Store UTC.
 - Card titles, descriptions, comments, and tag names are user content. The language toggle does not translate them.
@@ -296,10 +291,10 @@ The design drafts in `docs/design/` use this rule: chrome follows the language t
 | Start | Serving HTTP in under 300 ms |
 | Move | Under 30 ms server time on a local disk, board of 2,000 cards |
 | UI | A board of 300 visible cards stays responsive. Virtualize a column past about 80 cards |
-| Machine | Comfortable beside his other containers on one vCPU. Do not set a hard memory cap in compose; a big Wekan import can spike, and steady state is still small |
+| Machine | Comfortable beside the other containers on one vCPU. Do not set a hard memory cap in compose; a big Wekan import can spike, and steady state is still small |
 | Availability | One instance. A restart is fine. Live clients refetch |
 
-**Security.** Argon2id passwords. Cookie session is `HttpOnly`, `Secure`, `SameSite=Lax`. Cookie mutations use a CSRF token. Bearer calls are exempt and are rate-limited. Login is rate-limited. Attachment paths cannot be influenced by the client. Security headers on by default. The first user is created from the container CLI, the same idea as `seed_user` on finance-control.
+**Security.** Argon2id passwords. Cookie session is `HttpOnly`, `Secure`, `SameSite=Lax`. Cookie mutations use a CSRF token. Bearer calls are exempt and are rate-limited. Login is rate-limited. Attachment paths cannot be influenced by the client. Security headers on by default. The first user is created from the container CLI.
 
 **Backup.** The volume holds `kanban.db`, the VAPID key, and `files/`. A `nook backup` command uses SQLite’s online backup so the copy is consistent without stopping the app. Restore is: stop, replace the volume contents, start. Off-site copy is an open question.
 
@@ -313,36 +308,36 @@ One static binary serves the API, the PWA, SSE, Web Push, and MCP. The UI is Pre
 
 SQLite runs in WAL mode with a busy timeout of a few seconds. Ten people are one writer and a handful of readers. Pure-Go SQLite (`modernc.org/sqlite`) keeps `CGO_ENABLED=0`, which makes the GitHub Action a plain multi-stage Docker build and the image small. If a later measurement misses the RAM target, the store interface is the only thing that changes when swapping in `mattn/go-sqlite3`.
 
-Preact is the UI because drag and drop, a card dialog, and two languages are a poor fit for a pile of server templates, and React would weigh more than this app needs. The finance-control frontend is React, so the component style will feel familiar, with a much smaller runtime.
+Preact is the UI because drag and drop, a card dialog, and two languages are a poor fit for a pile of server templates, and React would weigh more than this app needs.
 
-**Trade-off.** Go is the language he does not already deploy. PHP (SANE) and Python (finance-control) are the ones in his hands. The payoff is the idle size: this app should sit under about 40 MB, while the Django + Postgres + scheduler stack cannot.
+**Trade-off.** The payoff of Go is the idle size: this app should sit under about 40 MB. PHP-FPM plus Apache, or a Python app plus Postgres and a scheduler, cannot.
 
 ### Option B — FrankenPHP or Symfony, plus SQLite
 
-This matches `sane_php_frontend`: he already maintains a Symfony app, a Dockerfile, and a GHCR workflow. A PHP port would be the fastest thing for him to edit at 1 a.m.
+A PHP port would be a familiar shape to edit, and the heavier one.
 
-The cost is RAM and process count. PHP-FPM plus Apache, which is what SANE runs, sits well above the 40 MB target, and it usually brings a second service. FrankenPHP can fold PHP into one binary and is the only PHP shape worth considering against that target. It will still be heavier than Go, and the board UI is still a JavaScript build. Choose this if learning Go is what would stall the project.
+The cost is RAM and process count. PHP-FPM plus Apache sits well above the 40 MB target, and it usually brings a second service. FrankenPHP can fold PHP into one binary and is the only PHP shape worth considering against that target. It will still be heavier than Go, and the board UI is still a JavaScript build. Choose this if learning Go is what would stall the project.
 
 ### Option C — TypeScript (Hono on Bun) plus SQLite plus the same Preact UI
 
-The official MCP SDK and the OpenAPI libraries are strongest in TypeScript. Bun’s SQLite is fast, and the UI work matches the React he already has on finance-control.
+The official MCP SDK and the OpenAPI libraries are strongest in TypeScript. Bun’s SQLite is fast.
 
 The cost is the idle process. A small Hono server on Bun or Node is typically several times the RAM of a Go binary, and the image is a runtime plus `node_modules` or a Bun binary. Choose this if the OWUI tools are the whole point and the memory number can move up toward 100 MB.
 
 ### Database, and the abstraction
 
-SQLite is the choice, not a tie. Postgres is the right tool when a second process must share the data, which is why finance-control has it. Here the scanner, the API, and the SSE hub are the same process. A second database would add RAM and a backup story for no gain.
+SQLite is the choice, not a tie. Postgres is the right tool when a second process must share the data. Here the scanner, the API, and the SSE hub are the same process. A second database would add RAM and a backup story for no gain.
 
 The abstraction is a Go interface the HTTP layer, the MCP layer, and the notifier all call (`LoadBoard`, `MoveCard`, `Search`, …). SQL stays in one SQLite file behind that interface. Tests use SQLite in memory. A Postgres implementation is a new file later, not a framework now.
 
-Files are not BLOBs. The database stays a small file he can copy. Attachments are a directory on the same volume.
+Files are not BLOBs. The database stays a small file to copy. Attachments are a directory on the same volume.
 
 ## Architecture
 
 ```text
 iPhone PWA  ---- session cookie ----+
                                     |
-Andrey's OWUI -- bearer token ------+-->  nook (one Go process)
+Open WebUI  ---- bearer token ------+-->  nook (one Go process)
                                     |       |-- SQLite  /data/kanban.db
                                     |       |-- files   /data/files
                                     |       |-- VAPID   /data/vapid.json
@@ -420,17 +415,17 @@ The PWA uses the cookie. OWUI uses `Authorization: Bearer`. Both call the same f
 
 ## Deploy and CI
 
-Match the SANE workflow and the finance-control Portainer layout.
+GitHub Actions publishes the image to `ghcr.io`. Portainer runs the compose file from this repository. An Apache reverse proxy terminates TLS.
 
 - GitHub Actions on push to `master`.
 - Registry `ghcr.io`, tag `latest` only.
-- `provenance: false` and `sbom: false`, and the attestation stays on GitHub (`push-to-registry: false`). His SANE workflow does this so GHCR does not fill up with extra untagged versions.
+- `provenance: false` and `sbom: false`, and the attestation stays on GitHub (`push-to-registry: false`). That keeps GHCR from filling up with extra untagged versions.
 - Dockerfile multi-stage, `CGO_ENABLED=0`, distroless or scratch plus CA certificates and time zone data. Target `prod`.
-- amd64, same as those images. arm64 is a buildx line later if the Portainer host is ARM.
+- amd64. arm64 is a buildx line later if the Portainer host is ARM.
 - `deploy/compose.yml` lives in the GitHub repo. Portainer adds the stack from that repo (Git repository stack), not from a file copied by hand. The container listens on 8080. The published host port is `${NOOK_PORT:-8080}`.
 - Every setting is an environment variable. No config file is required to boot. `NOOK_BASE_URL` is the public https origin (Web Push and links in notifications). It is not a question left open in this spec. Portainer stores the values as stack env.
-- TLS stays on the Apache he already runs for finance-control. The container speaks HTTP on the LAN. Do not publish the host port to the internet. The finance README’s proxy table (trusted host, secure cookies, HSTS on Apache) applies the same way.
-- After a successful image push, GitHub Actions calls the Portainer stack webhook (`PORTAINER_WEBHOOK_URL`, a GitHub secret) so the stack pulls `:latest` and recreates the container. The webhook is created once in the stack’s webhook setting in Portainer. If the secret is empty, the workflow still pushes the image and does not fail the build.
+- TLS stays on the Apache host. The container speaks HTTP on the LAN. Do not publish the host port on the internet. Trusted host, secure cookies, and HSTS belong on that vhost. See `deploy/apache/nook.conf`.
+- GitHub Actions publishes the image to `ghcr.io`. Portainer deploys the compose file from the repository.
 - First admin: `docker exec <container> /app/nook user add andrey --admin`.
 - VAPID keys are created on first boot into `/data` if env does not supply them.
 
@@ -442,7 +437,9 @@ services:
       - "${NOOK_PORT:-8080}:8080"
     environment:
       NOOK_BASE_URL: ${NOOK_BASE_URL:?set the public https origin}
-      TZ: ${TZ:-Europe/Moscow}
+      NOOK_DEFAULT_LOCALE: ${NOOK_DEFAULT_LOCALE:-en}
+      NOOK_DEFAULT_TIMEZONE: ${NOOK_DEFAULT_TIMEZONE:-UTC}
+      TZ: ${TZ:-UTC}
       DATA_DIR: /data
     volumes:
       - nook_data:/data
@@ -478,7 +475,7 @@ volumes:
 - Recurring cards.
 - Offline editing.
 - Card covers, time tracking, WIP limits.
-- A Postgres store, only if he ever runs two app instances.
+- A Postgres store, only if two app instances ever run.
 
 ## Design drafts
 
@@ -498,11 +495,11 @@ These were open and are now accepted.
 | Custom fields | Text, number, date, checkbox, single select. |
 | Recurring cards | Not in the first version. |
 | Offline editing | No. The PWA caches its shell. Board data needs the network. |
-| Backup | The data volume plus `nook backup`. No Litestream unless he asks later. |
+| Backup | The data volume plus `nook backup`. No Litestream unless asked for later. |
 | Public URL | `NOOK_BASE_URL` in the stack env. Apache on the existing host terminates TLS. The app listens on HTTP inside the LAN. |
-| License | MIT, same as `sane_php_frontend`. |
-| Open WebUI | Only Andrey’s token is connected at first. Other people use the PWA. Tokens stay per user. |
+| License | MIT. |
+| Open WebUI | Only the admin's token is connected at first. Other people use the PWA. Tokens stay per user. |
 | Due push | 09:00 in the user’s time zone on the due date. They can change the time in Settings. “Day before” exists and starts off. |
-| Locale and zone | Russian UI, `Europe/Moscow`, each overridable in Settings. |
+| Locale and zone | English UI and `UTC`. A user overrides both in Settings. The instance defaults are `NOOK_DEFAULT_LOCALE` (`en`) and `NOOK_DEFAULT_TIMEZONE` (`UTC`). |
 
 No open questions remain.

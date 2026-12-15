@@ -1,5 +1,7 @@
 .env
 data/
+bin/
 node_modules/
-dist/
+# Repo-root build output. web/dist is the embedded site and is committed.
+/dist/
 *.db

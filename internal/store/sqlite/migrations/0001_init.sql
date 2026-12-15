@@ -1,0 +1,3 @@
+-- Initial migration.
+-- Product tables are added in later migrations. This file exists so the
+-- migrator has a first version to record.

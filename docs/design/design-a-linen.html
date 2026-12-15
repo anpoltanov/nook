@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="light">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -349,7 +349,7 @@ const MONTH = {
   en: ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
 };
 const PEOPLE = {
-  andrey: { name: "Андрей", letter: "А", tone: "a" },
+  andrey: { name: "Алекс", letter: "А", tone: "a" },
   mira: { name: "Мира", letter: "М", tone: "m" },
   lev: { name: "Лев", letter: "Л", tone: "l" }
 };
@@ -365,7 +365,7 @@ const BOARDS = [
     name: { ru: "Семья", en: "Family" },
     cards: [
       { id: "pads", list: "in", title: "Купить войлочные накладки", description: "Стулья царапают паркет в кухне.", tags: [{ label: "быт", tone: "slate" }] },
-      { id: "lamp", list: "do", title: "Заменить лампу в прихожей", description: "Тёплый свет, около 2700K. Старая мигает уже неделю.", tags: [{ label: "дом", tone: "olive" }], due: "2026-12-12", assignee: "andrey", checklist: [{ t: "Купить лампу", done: true }, { t: "Отключить автомат", done: false }, { t: "Повесить и проверить", done: false }], epic: true, comments: [{ who: "mira", text: "@Андрей возьми тёплую, не дневной свет." }], files: [{ name: "чек-леруа.pdf", size: "240 КБ" }], fields: [{ k: "Магазин", v: "Леруа" }] },
+      { id: "lamp", list: "do", title: "Заменить лампу в прихожей", description: "Тёплый свет, около 2700K. Старая мигает уже неделю.", tags: [{ label: "дом", tone: "olive" }], due: "2026-12-12", assignee: "andrey", checklist: [{ t: "Купить лампу", done: true }, { t: "Отключить автомат", done: false }, { t: "Повесить и проверить", done: false }], epic: true, comments: [{ who: "mira", text: "@Алекс возьми тёплую, не дневной свет." }], files: [{ name: "чек-леруа.pdf", size: "240 КБ" }], fields: [{ k: "Магазин", v: "Леруа" }] },
       { id: "socket", list: "done", title: "Снять старый патрон", parent: "lamp", done: true, assignee: "andrey", tags: [{ label: "дом", tone: "olive" }] },
       { id: "recycle", list: "in", title: "Отвезти старую лампу в переработку", parent: "lamp", assignee: "andrey", tags: [{ label: "дом", tone: "olive" }] },
       { id: "rad", list: "do", title: "Bleed the kitchen radiator", description: "The top stays cold. The key is in the jar by the stove.", tags: [{ label: "home", tone: "olive" }], due: "2026-12-14", assignee: "andrey", checklist: [{ t: "Find the bleed key", done: false }, { t: "Bleed until the hiss stops", done: false }] },
@@ -399,7 +399,7 @@ function loadPref(key, fallback) {
 function savePref(key, value) {
   try { localStorage.setItem("nook-" + key, value); } catch (e) {}
 }
-let lang = loadPref("lang", "ru") === "en" ? "en" : "ru";
+let lang = loadPref("lang", "en") === "ru" ? "ru" : "en";
 let themePref = loadPref("theme", "auto");
 if (!["light", "dark", "auto"].includes(themePref)) themePref = "auto";
 let boardId = "family";
@@ -416,7 +416,7 @@ let commentDraft = "";
 let menuOpen = false;
 let q = "";
 let suppressClick = false;
-let tz = loadPref("tz", "Europe/Moscow");
+let tz = loadPref("tz", "UTC");
 let dueClock = loadPref("due", "09:00");
 let notes = { due: true, mention: true, assign: true };
 document.documentElement.lang = lang;
@@ -669,10 +669,10 @@ function renderProfile() {
   ].map(([id, label]) => `<label class="toggle"><span>${esc(label)}</span><input type="checkbox" data-note="${id}" ${notes[id] ? "checked" : ""}></label>`).join("");
   return `<div class="page">
     <h1>${esc(t("profile"))}</h1>
-    <p class="lede">${ru ? "Андрей. Токены для Open WebUI ходят от этого пользователя и не могут удалять карточки." : "Andrey. Open WebUI tokens act as this user and cannot delete cards."}</p>
+    <p class="lede">${ru ? "Алекс. Токены для Open WebUI ходят от этого пользователя и не могут удалять карточки." : "Alex. Open WebUI tokens act as this user and cannot delete cards."}</p>
     <div class="grid2">
-      ${field(ru ? "Имя" : "Name", `<input value="Андрей">`)}
-      ${field("Email", `<input type="email" value="andrey@home">`)}
+      ${field(ru ? "Имя" : "Name", `<input value="Алекс">`)}
+      ${field("Email", `<input type="email" value="alex@example.com">`)}
     </div>
     <div class="grid2">
       ${field(ru ? "Новый пароль" : "New password", `<input type="password" autocomplete="new-password">`)}
@@ -691,7 +691,7 @@ function renderProfile() {
 function renderSettings() {
   const ru = lang === "ru";
   const themeBtn = (id, label) => `<button type="button" data-theme-pref="${id}" aria-pressed="${themePref === id}">${esc(label)}</button>`;
-  const zones = ["Europe/Moscow", "Europe/Helsinki", "Asia/Yekaterinburg", "UTC"];
+  const zones = ["UTC", "Europe/Moscow", "Europe/Helsinki", "Asia/Yekaterinburg"];
   return `<div class="page">
     <h1>${esc(t("settings"))}</h1>
     <p class="lede">${ru ? "Тема, язык и час напоминания хранятся у пользователя." : "Theme, language, and the reminder hour are saved on the user."}</p>
@@ -752,9 +752,9 @@ function renderImport() {
     <h1>${esc(t("import"))}</h1>
     <p class="lede">${ru ? "Сначала отчёт, потом запись. Колонка с названием «Готово» сама флаг не ставит." : "Report first, then write. A column named Done does not set the flag by itself."}</p>
     ${field(ru ? "Файл экспорта" : "Export file", `<input type="text" value="family-board.json" readonly>`)}
-    ${field(ru ? "Адрес Wekan" : "Wekan URL", `<input type="text" value="https://wekan.home" readonly>`)}
+    ${field(ru ? "Адрес Wekan" : "Wekan URL", `<input type="text" value="https://wekan.example.com" readonly>`)}
     <section class="sec"><h2>${ru ? "Люди" : "People"}</h2>
-      ${row("andrey", "Андрей")}
+      ${row("andrey", "Алекс")}
       ${row("mira", "Мира")}
     </section>
     <section class="sec"><h2>${ru ? "Пробный прогон" : "Dry run"}</h2>
