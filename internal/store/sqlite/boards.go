@@ -128,8 +128,9 @@ func (db *DB) UpdateBoard(ctx context.Context, actor store.Actor, boardID int64,
 	return out, err
 }
 
-func (db *DB) AddMember(ctx context.Context, actor store.Actor, boardID int64, username, role string) (store.Member, error) {
+func (db *DB) AddMember(ctx context.Context, actor store.Actor, boardID int64, username, role string) (store.Member, int64, error) {
 	var out store.Member
+	var version int64
 	err := db.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := ownerRole(ctx, tx, boardID, actor.UserID); err != nil {
 			return err
@@ -146,7 +147,8 @@ func (db *DB) AddMember(ctx context.Context, actor store.Actor, boardID int64, u
 			}
 			return err
 		}
-		if _, err := bumpBoard(ctx, tx, boardID); err != nil {
+		version, err = bumpBoard(ctx, tx, boardID)
+		if err != nil {
 			return err
 		}
 		if err := writeAudit(ctx, tx, actor, "add_member", nil); err != nil {
@@ -155,11 +157,12 @@ func (db *DB) AddMember(ctx context.Context, actor store.Actor, boardID int64, u
 		out = store.Member{UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName, Role: role}
 		return nil
 	})
-	return out, err
+	return out, version, err
 }
 
-func (db *DB) UpdateMember(ctx context.Context, actor store.Actor, boardID, userID int64, role string) (store.Member, error) {
+func (db *DB) UpdateMember(ctx context.Context, actor store.Actor, boardID, userID int64, role string) (store.Member, int64, error) {
 	var out store.Member
+	var version int64
 	err := db.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := ownerRole(ctx, tx, boardID, actor.UserID); err != nil {
 			return err
@@ -182,7 +185,8 @@ func (db *DB) UpdateMember(ctx context.Context, actor store.Actor, boardID, user
 			UPDATE board_members SET role = ? WHERE board_id = ? AND user_id = ?`, role, boardID, userID); err != nil {
 			return err
 		}
-		if _, err := bumpBoard(ctx, tx, boardID); err != nil {
+		version, err = bumpBoard(ctx, tx, boardID)
+		if err != nil {
 			return err
 		}
 		if err := writeAudit(ctx, tx, actor, "update_member", nil); err != nil {
@@ -195,11 +199,12 @@ func (db *DB) UpdateMember(ctx context.Context, actor store.Actor, boardID, user
 		out = store.Member{UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName, Role: role}
 		return nil
 	})
-	return out, err
+	return out, version, err
 }
 
-func (db *DB) RemoveMember(ctx context.Context, actor store.Actor, boardID, userID int64) error {
-	return db.tx(ctx, func(tx *sql.Tx) error {
+func (db *DB) RemoveMember(ctx context.Context, actor store.Actor, boardID, userID int64) (int64, error) {
+	var version int64
+	err := db.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := ownerRole(ctx, tx, boardID, actor.UserID); err != nil {
 			return err
 		}
@@ -221,11 +226,13 @@ func (db *DB) RemoveMember(ctx context.Context, actor store.Actor, boardID, user
 			DELETE FROM board_members WHERE board_id = ? AND user_id = ?`, boardID, userID); err != nil {
 			return err
 		}
-		if _, err := bumpBoard(ctx, tx, boardID); err != nil {
+		version, err = bumpBoard(ctx, tx, boardID)
+		if err != nil {
 			return err
 		}
 		return writeAudit(ctx, tx, actor, "remove_member", nil)
 	})
+	return version, err
 }
 
 func (db *DB) AddColumn(ctx context.Context, actor store.Actor, boardID int64, title string) (store.Column, int64, error) {
@@ -764,6 +771,7 @@ func columnPosition(ctx context.Context, tx *sql.Tx, boardID, columnID int64, be
 		SELECT position FROM lists WHERE board_id = ? AND id <> ? ORDER BY position DESC LIMIT 1`,
 		`SELECT position FROM lists WHERE id = ? AND board_id = ? AND id <> ?`,
 		`SELECT position FROM lists WHERE board_id = ? AND position < ? AND id <> ? ORDER BY position DESC LIMIT 1`,
+		`SELECT position FROM lists WHERE id = ? AND board_id = ?`,
 		boardID, columnID, beforeID)
 }
 
@@ -772,13 +780,25 @@ func cardPosition(ctx context.Context, tx *sql.Tx, listID, cardID int64, beforeI
 		SELECT position FROM cards WHERE list_id = ? AND id <> ? ORDER BY position DESC LIMIT 1`,
 		`SELECT position FROM cards WHERE id = ? AND list_id = ? AND id <> ?`,
 		`SELECT position FROM cards WHERE list_id = ? AND position < ? AND id <> ? ORDER BY position DESC LIMIT 1`,
+		`SELECT position FROM cards WHERE id = ? AND list_id = ?`,
 		listID, cardID, beforeID)
 }
 
 // slot finds a position before beforeID, or at the end when beforeID is nil.
 // The end query takes (scope, self). The before query takes (before, scope, self).
 // The previous query takes (scope, nextPosition, self).
-func slot(ctx context.Context, tx *sql.Tx, endQuery, beforeQuery, prevQuery string, scope, self int64, beforeID *int64) (string, error) {
+func slot(ctx context.Context, tx *sql.Tx, endQuery, beforeQuery, prevQuery, selfQuery string, scope, self int64, beforeID *int64) (string, error) {
+	if beforeID != nil && *beforeID == self {
+		var pos string
+		err := tx.QueryRowContext(ctx, selfQuery, self, scope).Scan(&pos)
+		if err == nil {
+			return pos, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		beforeID = nil
+	}
 	if beforeID == nil {
 		var pos string
 		err := tx.QueryRowContext(ctx, endQuery, scope, self).Scan(&pos)

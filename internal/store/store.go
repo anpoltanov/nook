@@ -130,9 +130,9 @@ type Store interface {
 	Members(ctx context.Context, boardID, userID int64) ([]Member, error)
 	UpdateBoard(ctx context.Context, actor Actor, boardID int64, title string) (Board, error)
 
-	AddMember(ctx context.Context, actor Actor, boardID int64, username, role string) (Member, error)
-	UpdateMember(ctx context.Context, actor Actor, boardID, userID int64, role string) (Member, error)
-	RemoveMember(ctx context.Context, actor Actor, boardID, userID int64) error
+	AddMember(ctx context.Context, actor Actor, boardID int64, username, role string) (Member, int64, error)
+	UpdateMember(ctx context.Context, actor Actor, boardID, userID int64, role string) (Member, int64, error)
+	RemoveMember(ctx context.Context, actor Actor, boardID, userID int64) (int64, error)
 
 	AddColumn(ctx context.Context, actor Actor, boardID int64, title string) (Column, int64, error)
 	RenameColumn(ctx context.Context, actor Actor, columnID int64, title string) (Column, int64, error)

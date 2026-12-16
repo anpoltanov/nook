@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anpoltanov/nook/internal/live"
+	"github.com/anpoltanov/nook/internal/store"
 )
 
 func (s *server) boardEvents(w http.ResponseWriter, r *http.Request) {
@@ -50,23 +52,45 @@ func (s *server) boardEvents(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 
-	ticker := time.NewTicker(25 * time.Second)
+	interval := s.opt.eventInterval
+	if interval <= 0 {
+		interval = 25 * time.Second
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case ev, open := <-events:
-			if !open {
+			if !open || !s.streamAllowed(r.Context(), id, p) {
 				return
 			}
 			writeSSE(w, ev)
 			flusher.Flush()
 		case <-ticker.C:
+			if !s.streamAllowed(r.Context(), id, p) {
+				return
+			}
 			fmt.Fprintf(w, ": ping\n\n")
 			flusher.Flush()
 		}
 	}
+}
+
+func (s *server) streamAllowed(ctx context.Context, boardID int64, p principal) bool {
+	var user store.User
+	var err error
+	if p.TokenHash != "" {
+		_, user, err = s.st.LookupAPIToken(ctx, p.TokenHash)
+	} else {
+		_, user, err = s.st.LookupSession(ctx, p.Session.TokenHash)
+	}
+	if err != nil || user.ID != p.User.ID {
+		return false
+	}
+	_, _, err = s.st.BoardAccess(ctx, boardID, p.User.ID)
+	return err == nil
 }
 
 func lastEventID(r *http.Request) (int64, bool) {

@@ -118,11 +118,11 @@ func (s *server) addMember(w http.ResponseWriter, r *http.Request) {
 		writeFieldError(w, "role")
 		return
 	}
-	member, err := s.st.AddMember(r.Context(), actorOf(p), id, strings.TrimSpace(body.Username), role)
+	member, version, err := s.st.AddMember(r.Context(), actorOf(p), id, strings.TrimSpace(body.Username), role)
 	if s.writeStoreErr(w, r, err) {
 		return
 	}
-	s.publishBoard(id, memberVersion(r, s, id, p.User.ID))
+	s.publishBoard(id, version)
 	writeJSON(w, http.StatusCreated, memberJSON(member))
 }
 
@@ -150,11 +150,11 @@ func (s *server) updateMember(w http.ResponseWriter, r *http.Request) {
 		writeFieldError(w, "role")
 		return
 	}
-	member, err := s.st.UpdateMember(r.Context(), actorOf(p), boardID, userID, role)
+	member, version, err := s.st.UpdateMember(r.Context(), actorOf(p), boardID, userID, role)
 	if s.writeStoreErr(w, r, err) {
 		return
 	}
-	s.publishBoard(boardID, memberVersion(r, s, boardID, p.User.ID))
+	s.publishBoard(boardID, version)
 	writeJSON(w, http.StatusOK, memberJSON(member))
 }
 
@@ -171,10 +171,11 @@ func (s *server) removeMember(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.st.RemoveMember(r.Context(), actorOf(p), boardID, userID); s.writeStoreErr(w, r, err) {
+	version, err := s.st.RemoveMember(r.Context(), actorOf(p), boardID, userID)
+	if s.writeStoreErr(w, r, err) {
 		return
 	}
-	s.publishBoard(boardID, memberVersion(r, s, boardID, p.User.ID))
+	s.publishBoard(boardID, version)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -417,7 +418,7 @@ func (s *server) moveCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Publish(live.Event{Version: version, Type: "card.moved", BoardID: card.BoardID, ListID: card.ListID, CardID: card.ID})
-	writeJSON(w, http.StatusOK, cardJSON(card, nil))
+	writeJSON(w, http.StatusOK, cardJSON(card, s.mentionNames(r, card.BoardID, p.User.ID)))
 }
 
 func (s *server) previewMarkdown(w http.ResponseWriter, r *http.Request) {
@@ -461,18 +462,10 @@ func (s *server) mentionNames(r *http.Request, boardID, userID int64) map[string
 }
 
 func (s *server) publishBoard(boardID, version int64) {
-	if version < 0 {
+	if version < 1 {
 		return
 	}
 	s.hub.Publish(live.Event{Version: version, Type: "board.updated", BoardID: boardID})
-}
-
-func memberVersion(r *http.Request, s *server, boardID, userID int64) int64 {
-	_, version, err := s.st.BoardAccess(r.Context(), boardID, userID)
-	if err != nil {
-		return -1
-	}
-	return version
 }
 
 func actorOf(p principal) store.Actor {

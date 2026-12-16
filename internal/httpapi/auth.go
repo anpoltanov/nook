@@ -24,6 +24,7 @@ const (
 type principal struct {
 	User        store.User
 	TokenPrefix string
+	TokenHash   string
 	Session     store.Session
 }
 
@@ -76,7 +77,7 @@ func (s *server) checkBearer(r *http.Request, header string) (principal, int) {
 			s.log.Error("touch token", "err", err.Error())
 		}
 	}
-	return principal{User: user, TokenPrefix: tok.Prefix}, 0
+	return principal{User: user, TokenPrefix: tok.Prefix, TokenHash: sum}, 0
 }
 
 func (s *server) writeAuthStatus(w http.ResponseWriter, status int) {

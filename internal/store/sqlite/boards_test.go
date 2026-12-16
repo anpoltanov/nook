@@ -25,10 +25,10 @@ func TestBoardCardsAndColumns(t *testing.T) {
 	if _, err := db.LoadBoard(ctx, board.ID, editor.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("non-member %v", err)
 	}
-	if _, err := db.AddMember(ctx, ownerActor, board.ID, "mira", "editor"); err != nil {
+	if _, _, err := db.AddMember(ctx, ownerActor, board.ID, "mira", "editor"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.AddMember(ctx, ownerActor, board.ID, "lev", "viewer"); err != nil {
+	if _, _, err := db.AddMember(ctx, ownerActor, board.ID, "lev", "viewer"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := db.AddColumn(ctx, viewerActor, board.ID, "Nope"); !errors.Is(err, store.ErrForbidden) {
@@ -125,8 +125,55 @@ func TestBoardCardsAndColumns(t *testing.T) {
 	if extra.Title != "Soon" {
 		t.Fatal(extra.Title)
 	}
-	if _, err := db.UpdateMember(ctx, editorActor, board.ID, viewer.ID, "editor"); !errors.Is(err, store.ErrForbidden) {
+	if _, _, err := db.UpdateMember(ctx, editorActor, board.ID, viewer.ID, "editor"); !errors.Is(err, store.ErrForbidden) {
 		t.Fatalf("editor changing members %v", err)
+	}
+}
+
+func TestLeavingOwnerStillBumpsVersion(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	owner := makeUser(t, db, "andrey", true)
+	other := makeUser(t, db, "kira", false)
+	actor := store.Actor{UserID: owner.ID}
+	board, err := db.CreateBoard(ctx, actor, "Home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.AddMember(ctx, actor, board.ID, other.Username, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	version, err := db.RemoveMember(ctx, actor, board.ID, owner.ID)
+	if err != nil || version < 1 {
+		t.Fatalf("version %d err %v", version, err)
+	}
+}
+
+func TestMoveBeforeSelfKeepsPosition(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	owner := makeUser(t, db, "andrey", true)
+	actor := store.Actor{UserID: owner.ID}
+	board, err := db.CreateBoard(ctx, actor, "Home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inbox, _, err := db.AddColumn(ctx, actor, board.ID, "Inbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.AddColumn(ctx, actor, board.ID, "Later"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.MoveColumn(ctx, actor, inbox.ID, &inbox.ID); err != nil {
+		t.Fatal(err)
+	}
+	view, err := db.LoadBoard(ctx, board.ID, owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Columns) != 2 || view.Columns[0].ID != inbox.ID || view.Columns[0].Position != inbox.Position {
+		t.Fatalf("columns %+v", view.Columns)
 	}
 }
 

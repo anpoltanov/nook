@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,7 +69,7 @@ func TestBoardAPIAndEvents(t *testing.T) {
 	}
 
 	rec = c.call(http.MethodPost, "/api/v1/boards/"+jsonNumber(board.ID)+"/cards", map[string]any{
-		"list_id": column.ID, "title": "Lamp", "body_md": "**heat** <script>alert(1)</script>", "done": true, "due_on": "2026-12-01",
+		"list_id": column.ID, "title": "Lamp", "body_md": "Ask @andrey **heat** <script>alert(1)</script>", "done": true, "due_on": "2026-12-01",
 	}, "")
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("card %d %s", rec.Code, rec.Body.String())
@@ -77,7 +78,7 @@ func TestBoardAPIAndEvents(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &card); err != nil {
 		t.Fatal(err)
 	}
-	if !card.Done || !strings.Contains(card.BodyHTML, "<strong>heat</strong>") || strings.Contains(card.BodyHTML, "<script") {
+	if !card.Done || !strings.Contains(card.BodyHTML, `<span class="mention">@andrey</span>`) || !strings.Contains(card.BodyHTML, "<strong>heat</strong>") || strings.Contains(card.BodyHTML, "<script") {
 		t.Fatalf("card %+v", card)
 	}
 	if err := waitForLine(reader, "card.created"); err != nil {
@@ -94,7 +95,7 @@ func TestBoardAPIAndEvents(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &moved); err != nil {
 		t.Fatal(err)
 	}
-	if !moved.Done || moved.ListID != later.ID || moved.DueOn != "2026-12-01" {
+	if !moved.Done || moved.ListID != later.ID || moved.DueOn != "2026-12-01" || !strings.Contains(moved.BodyHTML, `<span class="mention">@andrey</span>`) {
 		t.Fatalf("move changed the card %+v", moved)
 	}
 
@@ -135,6 +136,72 @@ func waitForLine(r *bufio.Reader, needle string) error {
 	case <-ch:
 		return nil
 	case err := <-errCh:
+		return err
+	case <-time.After(2 * time.Second):
+		return context.DeadlineExceeded
+	}
+}
+
+func TestEventStreamStopsAfterLogout(t *testing.T) {
+	h := testAPI(t, Options{Passwords: auth.FastParams(), eventInterval: 20 * time.Millisecond})
+	c := &api{h: h}
+	if rec := c.call(http.MethodPost, "/api/v1/setup", map[string]string{
+		"username": "andrey", "password": "a-long-secret",
+	}, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("setup %d %s", rec.Code, rec.Body.String())
+	}
+	rec := c.call(http.MethodPost, "/api/v1/boards", map[string]string{"title": "Home"}, "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("board %d %s", rec.Code, rec.Body.String())
+	}
+	var board boardJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &board); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/boards/"+jsonNumber(board.ID)+"/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ck := range c.jar {
+		req.AddCookie(ck)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	reader := bufio.NewReader(resp.Body)
+	if err := waitForLine(reader, ": open"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := c.call(http.MethodPost, "/api/v1/auth/logout", nil, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("logout %d %s", rec.Code, rec.Body.String())
+	}
+	if err := waitUntilClosed(reader); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitUntilClosed(r *bufio.Reader) error {
+	ch := make(chan error, 1)
+	go func() {
+		for {
+			_, err := r.ReadString('\n')
+			if err != nil {
+				ch <- err
+				return
+			}
+		}
+	}()
+	select {
+	case err := <-ch:
+		if err == io.EOF {
+			return nil
+		}
 		return err
 	case <-time.After(2 * time.Second):
 		return context.DeadlineExceeded

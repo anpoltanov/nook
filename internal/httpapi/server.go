@@ -33,6 +33,9 @@ type Options struct {
 	IPAttempts       int
 	LimitWindow      time.Duration
 	BearerPerMin     int
+	// eventInterval is the stream heartbeat. Tests set a short one.
+	// Production leaves it zero, which means 25 seconds.
+	eventInterval time.Duration
 }
 
 type server struct {
