@@ -54,17 +54,30 @@ func TestOpenWALAndEmptyMigration(t *testing.T) {
 		t.Fatalf("foreign_keys %d", fk)
 	}
 
-	assertOneMigration(t, ctx, db)
+	assertMigrations(t, ctx, db)
 
-	var tables int
-	err = db.sql.QueryRowContext(ctx, `
-		SELECT count(*) FROM sqlite_master
-		WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables)
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT name FROM sqlite_master
+		WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+		ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tables != 1 {
-		t.Fatalf("tables %d, want only schema_migrations", tables)
+	defer rows.Close()
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	wantTables := []string{"api_tokens", "schema_migrations", "sessions", "users"}
+	if !reflect.DeepEqual(tables, wantTables) {
+		t.Fatalf("tables %v", tables)
 	}
 
 	if err := db.Close(); err != nil {
@@ -76,18 +89,29 @@ func TestOpenWALAndEmptyMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	assertOneMigration(t, ctx, reopened)
+	assertMigrations(t, ctx, reopened)
 }
 
-func assertOneMigration(t *testing.T, ctx context.Context, db *DB) {
+func assertMigrations(t *testing.T, ctx context.Context, db *DB) {
 	t.Helper()
-	var n int
-	var name string
-	err := db.sql.QueryRowContext(ctx, `SELECT count(*), coalesce(min(name), '') FROM schema_migrations`).Scan(&n, &name)
+	rows, err := db.sql.QueryContext(ctx, `SELECT name FROM schema_migrations ORDER BY version`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 || name != "init" {
-		t.Fatalf("schema_migrations count %d name %q", n, name)
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"init", "users"}
+	if !reflect.DeepEqual(names, want) {
+		t.Fatalf("schema_migrations %v", names)
 	}
 }

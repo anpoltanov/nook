@@ -15,16 +15,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/anpoltanov/nook/internal/auth"
 	"github.com/anpoltanov/nook/internal/config"
 	"github.com/anpoltanov/nook/internal/httpapi"
 	"github.com/anpoltanov/nook/internal/store/sqlite"
 	"github.com/anpoltanov/nook/web"
 )
 
-const usage = `usage: nook [serve|healthcheck]
+const usage = `usage: nook [serve|healthcheck|user]
 
-  serve         start the HTTP server (default)
-  healthcheck   exit 0 when local GET /healthz returns 200
+  serve           start the HTTP server (default)
+  healthcheck     exit 0 when local GET /healthz returns 200
+  user add        create an account
+  user password   set a password from NOOK_PASSWORD or --password
 `
 
 func main() {
@@ -37,13 +40,9 @@ func main() {
 	slog.SetDefault(log)
 
 	args := os.Args[1:]
-	cmd := "serve"
-	if len(args) > 0 {
-		cmd = args[0]
-		args = args[1:]
-	}
-	if len(args) > 0 {
-		fmt.Fprintf(os.Stderr, "nook: %s: unexpected argument %q\n%s", cmd, args[0], usage)
+	cmd, args, err := splitCommand(args)
+	if err != nil {
+		fmt.Fprint(os.Stderr, err.Error())
 		os.Exit(2)
 	}
 
@@ -53,6 +52,8 @@ func main() {
 		runErr = serve(log, cfg)
 	case "healthcheck":
 		runErr = healthcheck(cfg)
+	case "user":
+		runErr = userCommand(cfg, args)
 	case "help", "-h", "--help":
 		fmt.Fprint(os.Stdout, usage)
 		return
@@ -66,11 +67,36 @@ func main() {
 	}
 }
 
-func serve(log *slog.Logger, cfg config.Config) error {
-	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
-		return fmt.Errorf("data dir: %w", err)
+// splitCommand separates the subcommand from its arguments.
+// serve and healthcheck take none. user keeps the rest, including flags.
+func splitCommand(args []string) (string, []string, error) {
+	cmd := "serve"
+	if len(args) > 0 {
+		cmd = args[0]
+		args = args[1:]
 	}
-	st, err := sqlite.Open(context.Background(), cfg.DBPath())
+	switch cmd {
+	case "user", "help", "-h", "--help":
+		return cmd, args, nil
+	case "serve", "healthcheck":
+		if len(args) > 0 {
+			return "", nil, fmt.Errorf("nook: %s: unexpected argument %q\n%s", cmd, args[0], usage)
+		}
+		return cmd, args, nil
+	default:
+		return "", nil, fmt.Errorf("nook: unknown command %q\n%s", cmd, usage)
+	}
+}
+
+func openStore(cfg config.Config) (*sqlite.DB, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		return nil, fmt.Errorf("data dir: %w", err)
+	}
+	return sqlite.Open(context.Background(), cfg.DBPath())
+}
+
+func serve(log *slog.Logger, cfg config.Config) error {
+	st, err := openStore(cfg)
 	if err != nil {
 		return err
 	}
@@ -80,9 +106,27 @@ func serve(log *slog.Logger, cfg config.Config) error {
 		}
 	}()
 
+	created, err := auth.Bootstrap(context.Background(), st, auth.BootstrapInput{
+		Username:    cfg.BootstrapUsername,
+		Password:    cfg.BootstrapPassword,
+		DisplayName: cfg.BootstrapDisplayName,
+		Locale:      cfg.DefaultLocale,
+		Timezone:    cfg.DefaultTimezone,
+	})
+	if err != nil {
+		return err
+	}
+	if created {
+		log.Info("created bootstrap admin", "username", cfg.BootstrapUsername)
+	}
+
 	srv := &http.Server{
-		Addr:              cfg.Addr(),
-		Handler:           httpapi.New(log, st, web.FS()),
+		Addr: cfg.Addr(),
+		Handler: httpapi.New(log, st, web.FS(), httpapi.Options{
+			CookieSecure:    cfg.CookieSecure(),
+			DefaultLocale:   cfg.DefaultLocale,
+			DefaultTimezone: cfg.DefaultTimezone,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

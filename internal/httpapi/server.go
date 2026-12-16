@@ -1,5 +1,4 @@
-// Package httpapi is the HTTP server. This skeleton serves a health check
-// and the embedded placeholder page. Product routes are not here yet.
+// Package httpapi is the HTTP server.
 package httpapi
 
 import (
@@ -8,8 +7,10 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/anpoltanov/nook/internal/auth"
 	"github.com/anpoltanov/nook/internal/store"
 )
 
@@ -19,17 +20,94 @@ func init() {
 	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 }
 
+// Options configures cookies, defaults for new users, and limits.
+// Zero values use the production defaults. Tests pass shorter limits and
+// fast password hashing.
+type Options struct {
+	CookieSecure     bool
+	DefaultLocale    string
+	DefaultTimezone  string
+	Passwords        auth.Params
+	UsernameFailures int
+	IPAttempts       int
+	LimitWindow      time.Duration
+	BearerPerMin     int
+}
+
+type server struct {
+	log        *slog.Logger
+	st         store.Store
+	opt        Options
+	passwords  auth.Params
+	users      *limiter
+	ips        *limiter
+	bearer     *limiter
+	bearerFail *limiter
+	dummyOnce  sync.Once
+	dummy      string
+}
+
 // New returns the root handler.
-func New(log *slog.Logger, st store.Store, assets fs.FS) http.Handler {
+func New(log *slog.Logger, st store.Store, assets fs.FS, opt Options) http.Handler {
 	if log == nil {
 		log = slog.Default()
+	}
+	if opt.DefaultLocale == "" {
+		opt.DefaultLocale = "en"
+	}
+	if opt.DefaultTimezone == "" {
+		opt.DefaultTimezone = "UTC"
+	}
+	passwords := opt.Passwords
+	if passwords.Memory == 0 {
+		passwords = auth.Recommended()
+	}
+	window := opt.LimitWindow
+	if window == 0 {
+		window = 15 * time.Minute
+	}
+	userMax := opt.UsernameFailures
+	if userMax == 0 {
+		userMax = 8
+	}
+	ipMax := opt.IPAttempts
+	if ipMax == 0 {
+		ipMax = 60
+	}
+	bearerMax := opt.BearerPerMin
+	if bearerMax == 0 {
+		bearerMax = 120
+	}
+	s := &server{
+		log:        log,
+		st:         st,
+		opt:        opt,
+		passwords:  passwords,
+		users:      newLimiter(userMax, window),
+		ips:        newLimiter(ipMax, window),
+		bearer:     newLimiter(bearerMax, time.Minute),
+		bearerFail: newLimiter(60, time.Minute),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeHealth(w, r, st)
 	})
+	mux.HandleFunc("GET /api/v1/setup", s.getSetup)
+	mux.HandleFunc("POST /api/v1/setup", s.postSetup)
+	mux.HandleFunc("POST /api/v1/auth/login", s.login)
+	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
+	mux.HandleFunc("GET /api/v1/me", s.me)
+	mux.HandleFunc("PATCH /api/v1/me", s.patchMe)
+	mux.HandleFunc("POST /api/v1/me/password", s.changePassword)
+	mux.HandleFunc("GET /api/v1/me/tokens", s.listTokens)
+	mux.HandleFunc("POST /api/v1/me/tokens", s.createToken)
+	mux.HandleFunc("DELETE /api/v1/me/tokens/{id}", s.revokeToken)
+	mux.HandleFunc("GET /api/v1/users", s.listUsers)
+	mux.HandleFunc("POST /api/v1/users", s.createUser)
+	mux.HandleFunc("PATCH /api/v1/users/{id}", s.patchUser)
+	mux.HandleFunc("GET /api/v1/i18n/{locale}", s.catalog)
 	mux.Handle("GET /", http.FileServer(http.FS(assets)))
-	return logRequests(log, mux)
+	return securityHeaders(logRequests(log, mux))
 }
 
 type healthBody struct {
@@ -47,6 +125,18 @@ func writeHealth(w http.ResponseWriter, r *http.Request, st store.Store) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'self'; frame-ancestors 'none'")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func logRequests(log *slog.Logger, next http.Handler) http.Handler {
@@ -87,4 +177,17 @@ func (c *capture) Write(b []byte) (int, error) {
 		c.WriteHeader(http.StatusOK)
 	}
 	return c.ResponseWriter.Write(b)
+}
+
+func (c *capture) Flush() {
+	if !c.wrote {
+		c.WriteHeader(http.StatusOK)
+	}
+	if f, ok := c.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (c *capture) Unwrap() http.ResponseWriter {
+	return c.ResponseWriter
 }

@@ -36,6 +36,9 @@ func TestHealthz(t *testing.T) {
 	if body.Status != "ok" {
 		t.Fatalf("status body %#v", body)
 	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("nosniff %q", rec.Header().Get("X-Content-Type-Options"))
+	}
 }
 
 func TestHealthzClosedStore(t *testing.T) {
@@ -94,5 +97,5 @@ func testHandler(t *testing.T) (http.Handler, *sqlite.DB) {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(log, st, web.FS()), st
+	return New(log, st, web.FS(), Options{}), st
 }
