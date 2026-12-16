@@ -180,6 +180,81 @@ func TestSetupLoginProfileAndTokens(t *testing.T) {
 	}
 }
 
+func TestPasswordChangeRevokesOtherSessionsAndTokens(t *testing.T) {
+	h := testAPI(t, Options{Passwords: auth.FastParams()})
+	current := &api{h: h}
+	if rec := current.call(http.MethodPost, "/api/v1/setup", map[string]string{
+		"username": "andrey", "password": "a-long-secret",
+	}, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("setup %d %s", rec.Code, rec.Body.String())
+	}
+	other := &api{h: h}
+	if rec := other.call(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "andrey", "password": "a-long-secret",
+	}, ""); rec.Code != http.StatusOK {
+		t.Fatalf("second login %d %s", rec.Code, rec.Body.String())
+	}
+	rec := current.call(http.MethodPost, "/api/v1/me/tokens", map[string]string{"name": "phone"}, "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("token %d %s", rec.Code, rec.Body.String())
+	}
+	var created tokenResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	rec = current.call(http.MethodPost, "/api/v1/me/password", map[string]string{
+		"current_password": "a-long-secret", "new_password": "another-long-secret",
+	}, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("password %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := current.call(http.MethodGet, "/api/v1/me", nil, ""); rec.Code != http.StatusOK {
+		t.Fatalf("current session %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := other.call(http.MethodGet, "/api/v1/me", nil, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("other session %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := (&api{h: h}).call(http.MethodGet, "/api/v1/me", nil, "Bearer "+created.Token); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("token after password change %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestLogoutDeletesCookieSessionWhenBearerIsPresent(t *testing.T) {
+	h := testAPI(t, Options{Passwords: auth.FastParams()})
+	c := &api{h: h}
+	if rec := c.call(http.MethodPost, "/api/v1/setup", map[string]string{
+		"username": "andrey", "password": "a-long-secret",
+	}, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("setup %d %s", rec.Code, rec.Body.String())
+	}
+	rec := c.call(http.MethodPost, "/api/v1/me/tokens", map[string]string{"name": "phone"}, "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("token %d %s", rec.Code, rec.Body.String())
+	}
+	var created tokenResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	saved := copyCookies(c.jar)
+	rec = c.call(http.MethodPost, "/api/v1/auth/logout", nil, "Bearer "+created.Token)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("logout %d %s", rec.Code, rec.Body.String())
+	}
+	stale := &api{h: h, jar: saved}
+	if rec := stale.call(http.MethodGet, "/api/v1/me", nil, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("cookie session survived logout %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func copyCookies(in []*http.Cookie) []*http.Cookie {
+	out := make([]*http.Cookie, len(in))
+	for i, ck := range in {
+		clone := *ck
+		out[i] = &clone
+	}
+	return out
+}
+
 func TestLoginRateLimit(t *testing.T) {
 	h := testAPI(t, Options{Passwords: auth.FastParams(), UsernameFailures: 2, IPAttempts: 20})
 	c := &api{h: h}

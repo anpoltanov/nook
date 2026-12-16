@@ -100,6 +100,9 @@ type Store interface {
 	ListUsers(ctx context.Context) ([]User, error)
 	UpdateUser(ctx context.Context, id int64, patch UserPatch) (User, error)
 	SetPasswordHash(ctx context.Context, id int64, hash string) error
+	// ReplacePassword sets the hash, revokes every API token, and deletes every
+	// session except keepSessionHash. An empty keepSessionHash deletes them all.
+	ReplacePassword(ctx context.Context, userID int64, hash, keepSessionHash string) error
 
 	CreateSession(ctx context.Context, in NewSession) error
 	LookupSession(ctx context.Context, tokenHash string) (Session, User, error)

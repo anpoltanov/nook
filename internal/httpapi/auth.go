@@ -35,36 +35,54 @@ func (s *server) authenticate(w http.ResponseWriter, r *http.Request, mutate boo
 }
 
 func (s *server) authenticateBearer(w http.ResponseWriter, r *http.Request, header string) (principal, bool) {
-	if !s.bearer.allow(time.Now(), clientIP(r)) {
-		writeRateLimited(w)
+	p, status := s.checkBearer(r, header)
+	if status != 0 {
+		s.writeAuthStatus(w, status)
 		return principal{}, false
+	}
+	return p, true
+}
+
+// checkBearer reports the principal and an HTTP status. Zero means success.
+func (s *server) checkBearer(r *http.Request, header string) (principal, int) {
+	if !s.bearer.allow(time.Now(), clientIP(r)) {
+		return principal{}, http.StatusTooManyRequests
 	}
 	scheme, token, ok := strings.Cut(header, " ")
 	token = strings.TrimSpace(token)
 	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return principal{}, false
+		return principal{}, http.StatusUnauthorized
 	}
 	tok, user, err := s.st.LookupAPIToken(r.Context(), auth.HashSecret(token))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return principal{}, false
+		return principal{}, http.StatusUnauthorized
 	}
 	if errors.Is(err, store.ErrDisabled) {
-		writeError(w, http.StatusForbidden, "disabled")
-		return principal{}, false
+		return principal{}, http.StatusForbidden
 	}
 	if err != nil {
 		s.log.Error("token lookup", "err", err.Error())
-		writeError(w, http.StatusInternalServerError, "internal")
-		return principal{}, false
+		return principal{}, http.StatusInternalServerError
 	}
 	if tok.LastUsedAt == nil || time.Since(*tok.LastUsedAt) >= touchGap {
 		if err := s.st.TouchAPIToken(r.Context(), tok.ID, time.Now()); err != nil {
 			s.log.Error("touch token", "err", err.Error())
 		}
 	}
-	return principal{User: user, TokenPrefix: tok.Prefix}, true
+	return principal{User: user, TokenPrefix: tok.Prefix}, 0
+}
+
+func (s *server) writeAuthStatus(w http.ResponseWriter, status int) {
+	switch status {
+	case http.StatusTooManyRequests:
+		writeRateLimited(w)
+	case http.StatusForbidden:
+		writeError(w, status, "disabled")
+	case http.StatusInternalServerError:
+		writeError(w, status, "internal")
+	default:
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+	}
 }
 
 func (s *server) authenticateCookie(w http.ResponseWriter, r *http.Request, mutate bool) (principal, bool) {
@@ -245,29 +263,44 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "" {
-		if _, ok := s.authenticate(w, r, false); !ok {
+	header := r.Header.Get("Authorization")
+	bearerOK := false
+	if header != "" {
+		if _, status := s.checkBearer(r, header); status == 0 {
+			bearerOK = true
+		} else if !hasSessionCookie(r) {
+			s.writeAuthStatus(w, status)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
-		return
 	}
-	if _, err := r.Cookie(sessionCookie); err != nil {
+	if !hasSessionCookie(r) {
 		s.clearSession(w)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	p, ok := s.authenticate(w, r, true)
-	if !ok {
-		return
+	var hash string
+	if bearerOK {
+		c, _ := r.Cookie(sessionCookie)
+		hash = auth.HashSecret(c.Value)
+	} else {
+		p, ok := s.authenticateCookie(w, r, true)
+		if !ok {
+			return
+		}
+		hash = p.Session.TokenHash
 	}
-	if err := s.st.DeleteSession(r.Context(), p.Session.TokenHash); err != nil {
+	if err := s.st.DeleteSession(r.Context(), hash); err != nil {
 		s.log.Error("delete session", "err", err.Error())
 		writeError(w, http.StatusInternalServerError, "internal")
 		return
 	}
 	s.clearSession(w)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func hasSessionCookie(r *http.Request) bool {
+	c, err := r.Cookie(sessionCookie)
+	return err == nil && c.Value != ""
 }
 
 func (s *server) getSetup(w http.ResponseWriter, r *http.Request) {
@@ -434,7 +467,11 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	if err := s.st.SetPasswordHash(r.Context(), user.ID, hash); err != nil {
+	keep := ""
+	if p.TokenPrefix == "" {
+		keep = p.Session.TokenHash
+	}
+	if err := s.st.ReplacePassword(r.Context(), user.ID, hash, keep); err != nil {
 		s.writeStoreErr(w, r, err)
 		return
 	}

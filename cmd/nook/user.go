@@ -91,7 +91,7 @@ func setUserPassword(ctx context.Context, st store.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	return st.SetPasswordHash(ctx, user.ID, hash)
+	return st.ReplacePassword(ctx, user.ID, hash, "")
 }
 
 // parseUserArgs accepts flags before or after the username, so

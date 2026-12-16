@@ -185,6 +185,34 @@ func (db *DB) UpdateUser(ctx context.Context, id int64, patch store.UserPatch) (
 	return out, err
 }
 
+func (db *DB) ReplacePassword(ctx context.Context, userID int64, hash, keepSessionHash string) error {
+	return db.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`,
+			hash, formatTime(time.Now()), userID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return store.ErrNotFound
+		}
+		if keepSessionHash == "" {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+				return err
+			}
+		} else if _, err := tx.ExecContext(ctx, `
+			DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`, userID, keepSessionHash); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id = ?`, userID)
+		return err
+	})
+}
+
 func (db *DB) SetPasswordHash(ctx context.Context, id int64, hash string) error {
 	res, err := db.sql.ExecContext(ctx, `
 		UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`,
