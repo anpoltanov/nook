@@ -207,3 +207,13 @@ func waitUntilClosed(r *bufio.Reader) error {
 		return context.DeadlineExceeded
 	}
 }
+
+func TestUnknownAPIRouteIsJSON(t *testing.T) {
+	h := testAPI(t, Options{Passwords: auth.FastParams()})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/does-not-exist", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "not_found") || strings.Contains(rec.Body.String(), "<html") {
+		t.Fatalf("unknown api %d %s", rec.Code, rec.Body.String())
+	}
+}

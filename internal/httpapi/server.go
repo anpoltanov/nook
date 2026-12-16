@@ -160,6 +160,10 @@ func spaHandler(assets fs.FS) http.Handler {
 			return
 		}
 		if _, err := fs.Stat(assets, name); err != nil {
+			if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" {
+				writeError(w, http.StatusNotFound, "not_found")
+				return
+			}
 			if path.Ext(name) != "" {
 				http.NotFound(w, r)
 				return

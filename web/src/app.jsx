@@ -4,22 +4,42 @@ import { applyTheme, loadLocale, t, watchTheme } from "./i18n.js"
 import { BoardPage } from "./board.jsx"
 import { BoardList, Login, People, Profile, Settings, Setup } from "./pages.jsx"
 
+function normalize(path) {
+  if (path.length > 1 && path.endsWith("/")) return path.replace(/\/+$/, "")
+  return path || "/"
+}
+
+function destination(path) {
+  const next = normalize(path)
+  if (next === "/login" || next === "/setup") return "/"
+  return next
+}
+
 export function App() {
   const [user, setUser] = useState(null)
   const [ready, setReady] = useState(false)
   const [setupNeeded, setSetupNeeded] = useState(false)
-  const [route, setRoute] = useState(location.pathname)
+  const [route, setRoute] = useState(normalize(location.pathname))
   const [locale, setLocale] = useState("en")
 
   function go(path) {
-    if (location.pathname !== path) history.pushState({}, "", path)
-    setRoute(path)
+    const next = normalize(path)
+    if (location.pathname !== next) history.pushState({}, "", next)
+    setRoute(next)
   }
 
   useEffect(() => {
-    const onPop = () => setRoute(location.pathname)
+    const clean = normalize(location.pathname)
+    if (location.pathname !== clean) history.replaceState({}, "", clean)
+    const onPop = () => setRoute(normalize(location.pathname))
     window.addEventListener("popstate", onPop)
     return () => window.removeEventListener("popstate", onPop)
+  }, [])
+
+  useEffect(() => {
+    const onGone = () => setUser(null)
+    window.addEventListener("nook:unauthorized", onGone)
+    return () => window.removeEventListener("nook:unauthorized", onGone)
   }, [])
 
   useEffect(() => {
@@ -60,10 +80,11 @@ export function App() {
   if (!ready) return <main><p class="note">{t("common.loading")}</p></main>
 
   if (!user) {
-    if (setupNeeded && (route === "/setup" || route === "/")) {
-      return <Setup onDone={async (created) => { setSetupNeeded(false); await refreshUser(created); go("/") }} />
+    const next = destination(route)
+    if (setupNeeded) {
+      return <Setup onDone={async (created) => { setSetupNeeded(false); await refreshUser(created); go(next) }} />
     }
-    return <Login onDone={async (created) => { await refreshUser(created); go("/") }} />
+    return <Login onDone={async (created) => { await refreshUser(created); go(next) }} />
   }
 
   const boardMatch = route.match(/^\/boards\/(\d+)$/)
@@ -77,7 +98,8 @@ export function App() {
   return (
     <>
       <Shell user={user} route={route} go={go} onLogout={async () => {
-        await api("/api/v1/auth/logout", { method: "POST", body: {} })
+        const res = await api("/api/v1/auth/logout", { method: "POST", body: {} })
+        if (res.status !== 204) return
         setUser(null)
         go("/login")
       }} />

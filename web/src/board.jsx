@@ -17,11 +17,15 @@ export function BoardPage({ id, user, locale, go }) {
   const [invite, setInvite] = useState(false)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState("")
+  const loadGen = useRef(0)
   const cancelRename = useRef(false)
   const dragRef = useRef(null)
 
   async function load() {
+    const gen = ++loadGen.current
     const res = await api("/api/v1/boards/" + id)
+    if (gen !== loadGen.current) return
+    if (res.status === 401) return
     if (res.status === 200) { setBoard(res.data); setMissing(false) }
     else if (res.status === 404) setMissing(true)
   }
@@ -61,14 +65,14 @@ export function BoardPage({ id, user, locale, go }) {
     const name = title.trim()
     if (!name) return
     const res = await api("/api/v1/boards/" + id + "/lists", { method: "POST", body: { title: name } })
-    if (res.status === 201) load()
+    if (res.status === 201) { setError(""); load() }
     else setError(t("error.validation"))
   }
 
   async function rename(column, title) {
     const res = await api("/api/v1/lists/" + column.id, { method: "PATCH", body: { title } })
     setRenaming(null)
-    if (res.status === 200) load()
+    if (res.status === 200) { setError(""); load() }
     else setError(t("error.validation"))
   }
 
@@ -80,7 +84,7 @@ export function BoardPage({ id, user, locale, go }) {
     const before = direction < 0 ? lists[target].id : (lists[target + 1] ? lists[target + 1].id : null)
     const res = await api("/api/v1/lists/" + column.id + "/move", { method: "POST", body: { before_id: before } })
     setMenu(null)
-    if (res.status === 200) load()
+    if (res.status === 200) { setError(""); load() }
   }
 
   async function removeColumn(column, target) {
@@ -90,7 +94,7 @@ export function BoardPage({ id, user, locale, go }) {
     })
     setAsk(null)
     setMenu(null)
-    if (res.status === 200) load()
+    if (res.status === 200) { setError(""); load() }
     else if (res.data?.error === "last_column") setError(t("column.last"))
     else setError(t("error.generic"))
   }
@@ -109,14 +113,19 @@ export function BoardPage({ id, user, locale, go }) {
       const list = under?.closest?.("[data-list]")
       setDropList(list ? Number(list.dataset.list) : null)
     }
-    function up(ev) {
+    function finish(ev, commit) {
       window.removeEventListener("pointermove", move)
       window.removeEventListener("pointerup", up)
-      if (!moved) { setDialog(card); return }
-      const under = document.elementFromPoint(ev.clientX, ev.clientY)
-      const list = under?.closest?.("[data-list]")
+      window.removeEventListener("pointercancel", cancel)
       setDrag(null)
       setDropList(null)
+      dragRef.current = null
+      if (!commit || !moved) {
+        if (commit && !moved) setDialog(card)
+        return
+      }
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)
+      const list = under?.closest?.("[data-list]")
       if (!list) return
       const listId = Number(list.dataset.list)
       let before = null
@@ -127,8 +136,11 @@ export function BoardPage({ id, user, locale, go }) {
       }
       moveCard(card, listId, before)
     }
+    function up(ev) { finish(ev, true) }
+    function cancel() { finish(null, false) }
     window.addEventListener("pointermove", move)
     window.addEventListener("pointerup", up)
+    window.addEventListener("pointercancel", cancel)
   }
 
   async function moveCard(card, listId, before) {
@@ -137,6 +149,7 @@ export function BoardPage({ id, user, locale, go }) {
       body: { list_id: listId, before_id: before, version: card.version },
     })
     if (res.status === 409) setError(t("error.conflict"))
+    else if (res.status === 200) setError("")
     load()
   }
 
@@ -198,7 +211,9 @@ export function BoardPage({ id, user, locale, go }) {
                   <button type="button" onClick={() => setAsk(null)}>{t("common.cancel")}</button>
                 </div>
               )}
-              <CardWindow cards={cards} canEdit={canEdit} timeZone={user.timezone} onPointerDown={onPointerDown} onOpen={setDialog} />
+              <div>
+                {cards.map((card) => <CardView key={card.id} card={card} canEdit={canEdit} timeZone={user.timezone} onPointerDown={onPointerDown} onOpen={setDialog} />)}
+              </div>
               {cards.length === 0 && <div class="empty">{t("column.empty")}</div>}
               {canEdit && <button type="button" class="add-card" onClick={() => setDialog({ creating: true, list_id: column.id, title: "", body_md: "", done: false, due_on: "", version: 0 })}>{t("card.new")}</button>}
             </section>
@@ -227,44 +242,21 @@ export function BoardPage({ id, user, locale, go }) {
           onConflict={() => { setError(t("error.conflict")); load() }}
         />
       )}
-      {invite && <Invite boardId={Number(id)} onClose={() => setInvite(false)} onSaved={() => { setInvite(false); load() }} />}
+      {invite && <Invite boardId={Number(id)} onClose={() => setInvite(false)} onSaved={() => { setInvite(false); setError(""); load() }} />}
     </main>
-  )
-}
-
-function CardWindow({ cards, canEdit, timeZone, onPointerDown, onOpen }) {
-  const ref = useRef(null)
-  const [range, setRange] = useState([0, 80])
-  useEffect(() => {
-    const el = ref.current
-    if (!el || cards.length <= 80) return
-    const onScroll = () => {
-      const item = 88
-      const start = Math.max(0, Math.floor(el.scrollTop / item) - 4)
-      const count = Math.ceil(el.clientHeight / item) + 10
-      setRange([start, Math.min(cards.length, start + count)])
-    }
-    onScroll()
-    el.addEventListener("scroll", onScroll, { passive: true })
-    return () => el.removeEventListener("scroll", onScroll)
-  }, [cards.length])
-  const virtual = cards.length > 80
-  const [start, end] = virtual ? range : [0, cards.length]
-  const slice = cards.slice(start, end)
-  return (
-    <div class={virtual ? "col-scroll" : undefined} ref={virtual ? ref : undefined}>
-      {virtual && <div style={{ height: start * 88 }} />}
-      {slice.map((card) => <CardView key={card.id} card={card} canEdit={canEdit} timeZone={timeZone} onPointerDown={onPointerDown} onOpen={onOpen} />)}
-      {virtual && <div style={{ height: Math.max(0, (cards.length - end) * 88) }} />}
-    </div>
   )
 }
 
 function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
   const state = dueState(card.due_on, card.done, timeZone)
   const cls = "card" + (state === "over" ? " hl-over" : state === "soon" ? " hl-soon" : "")
+  function openFromKey(e) {
+    if (e.key !== "Enter" && e.key !== " ") return
+    e.preventDefault()
+    onOpen(card)
+  }
   return (
-    <article class={cls} data-card={card.id} onPointerDown={(e) => canEdit ? onPointerDown(e, card) : onOpen(card)}>
+    <article class={cls} data-card={card.id} tabIndex={0} role="button" aria-label={card.title} onKeyDown={openFromKey} onClick={() => { if (!canEdit) onOpen(card) }} onPointerDown={(e) => { if (canEdit) onPointerDown(e, card) }}>
       <h3>
         {card.done && <span class="done-mark" aria-hidden="true">✓</span>}
         <span>{card.title}</span>
@@ -281,15 +273,18 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
 
 function CardDialog({ card, lists, boardId, canEdit, onClose, onSaved, onConflict }) {
   const ref = useRef(null)
+  const previewGen = useRef(0)
   const [title, setTitle] = useState(card.title || "")
   const [body, setBody] = useState(card.body_md || "")
   const [done, setDone] = useState(!!card.done)
   const [due, setDue] = useState(card.due_on || "")
   const [listId, setListId] = useState(card.list_id)
+  const [version, setVersion] = useState(card.version)
   const [mode, setMode] = useState("write")
   const [help, setHelp] = useState(false)
   const [preview, setPreview] = useState(card.body_html || "")
   const [error, setError] = useState("")
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     const root = ref.current
@@ -312,40 +307,49 @@ function CardDialog({ card, lists, boardId, canEdit, onClose, onSaved, onConflic
 
   useEffect(() => {
     if (mode !== "preview") return
+    const gen = ++previewGen.current
     const timer = setTimeout(async () => {
       const res = await api("/api/v1/preview/markdown", { method: "POST", body: { source: body, board_id: boardId } })
-      if (res.status === 200) setPreview(res.data.html || "")
+      if (gen !== previewGen.current || res.status !== 200) return
+      setPreview(res.data.html || "")
     }, 250)
     return () => clearTimeout(timer)
   }, [body, mode, boardId])
 
   async function save(e) {
     e.preventDefault()
+    if (saving) return
+    setSaving(true)
     setError("")
-    if (card.creating) {
-      const res = await api("/api/v1/boards/" + boardId + "/cards", {
-        method: "POST",
-        body: { list_id: listId, title, body_md: body, done, due_on: due },
+    try {
+      if (card.creating) {
+        const res = await api("/api/v1/boards/" + boardId + "/cards", {
+          method: "POST",
+          body: { list_id: listId, title, body_md: body, done, due_on: due },
+        })
+        if (res.status === 201) onSaved()
+        else setError(t("error.validation"))
+        return
+      }
+      const res = await api("/api/v1/cards/" + card.id, {
+        method: "PATCH",
+        body: { title, body_md: body, done, due_on: due || null, version },
       })
-      if (res.status === 201) onSaved()
-      else setError(t("error.validation"))
-      return
+      if (res.status === 409) { onConflict(); onClose(); return }
+      if (res.status !== 200) { setError(t("error.validation")); return }
+      setVersion(res.data.version)
+      if (listId !== card.list_id) {
+        const moved = await api("/api/v1/cards/" + card.id + "/move", {
+          method: "POST",
+          body: { list_id: listId, version: res.data.version },
+        })
+        if (moved.status === 409) { onConflict(); onClose(); return }
+        if (moved.status !== 200) { setError(t("error.generic")); return }
+      }
+      onSaved()
+    } finally {
+      setSaving(false)
     }
-    const res = await api("/api/v1/cards/" + card.id, {
-      method: "PATCH",
-      body: { title, body_md: body, done, due_on: due || null, version: card.version },
-    })
-    if (res.status === 409) { onConflict(); onClose(); return }
-    if (res.status !== 200) { setError(t("error.validation")); return }
-    if (listId !== card.list_id) {
-      const moved = await api("/api/v1/cards/" + card.id + "/move", {
-        method: "POST",
-        body: { list_id: listId, version: res.data.version },
-      })
-      if (moved.status === 409) { onConflict(); onClose(); return }
-      if (moved.status !== 200) { setError(t("error.generic")); return }
-    }
-    onSaved()
   }
 
   return (
@@ -382,7 +386,7 @@ function CardDialog({ card, lists, boardId, canEdit, onClose, onSaved, onConflic
         {canEdit && (
           <div class="dialog-actions">
             <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>
-            <button class="primary" type="submit">{t("card.save")}</button>
+            <button class="primary" type="submit" disabled={saving}>{t("card.save")}</button>
           </div>
         )}
       </form>
