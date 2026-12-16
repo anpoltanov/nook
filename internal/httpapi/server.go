@@ -35,15 +35,16 @@ type Options struct {
 }
 
 type server struct {
-	log       *slog.Logger
-	st        store.Store
-	opt       Options
-	passwords auth.Params
-	users     *limiter
-	ips       *limiter
-	bearer    *limiter
-	dummyOnce sync.Once
-	dummy     string
+	log        *slog.Logger
+	st         store.Store
+	opt        Options
+	passwords  auth.Params
+	users      *limiter
+	ips        *limiter
+	bearer     *limiter
+	bearerFail *limiter
+	dummyOnce  sync.Once
+	dummy      string
 }
 
 // New returns the root handler.
@@ -78,13 +79,14 @@ func New(log *slog.Logger, st store.Store, assets fs.FS, opt Options) http.Handl
 		bearerMax = 120
 	}
 	s := &server{
-		log:       log,
-		st:        st,
-		opt:       opt,
-		passwords: passwords,
-		users:     newLimiter(userMax, window),
-		ips:       newLimiter(ipMax, window),
-		bearer:    newLimiter(bearerMax, time.Minute),
+		log:        log,
+		st:         st,
+		opt:        opt,
+		passwords:  passwords,
+		users:      newLimiter(userMax, window),
+		ips:        newLimiter(ipMax, window),
+		bearer:     newLimiter(bearerMax, time.Minute),
+		bearerFail: newLimiter(60, time.Minute),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

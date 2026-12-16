@@ -45,17 +45,24 @@ func (s *server) authenticateBearer(w http.ResponseWriter, r *http.Request, head
 
 // checkBearer reports the principal and an HTTP status. Zero means success.
 func (s *server) checkBearer(r *http.Request, header string) (principal, int) {
-	if !s.bearer.allow(time.Now(), clientIP(r)) {
-		return principal{}, http.StatusTooManyRequests
-	}
 	scheme, token, ok := strings.Cut(header, " ")
 	token = strings.TrimSpace(token)
 	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
+		if !s.bearerFail.allow(time.Now(), clientIP(r)) {
+			return principal{}, http.StatusTooManyRequests
+		}
 		return principal{}, http.StatusUnauthorized
 	}
-	tok, user, err := s.st.LookupAPIToken(r.Context(), auth.HashSecret(token))
+	sum := auth.HashSecret(token)
+	tok, user, err := s.st.LookupAPIToken(r.Context(), sum)
 	if errors.Is(err, store.ErrNotFound) {
+		if !s.bearerFail.allow(time.Now(), clientIP(r)) {
+			return principal{}, http.StatusTooManyRequests
+		}
 		return principal{}, http.StatusUnauthorized
+	}
+	if !s.bearer.allow(time.Now(), sum) {
+		return principal{}, http.StatusTooManyRequests
 	}
 	if errors.Is(err, store.ErrDisabled) {
 		return principal{}, http.StatusForbidden
@@ -169,17 +176,18 @@ func (s *server) clearSession(w http.ResponseWriter) {
 	}
 }
 
-func (s *server) issueSession(w http.ResponseWriter, r *http.Request, userID int64) error {
+func (s *server) issueSession(w http.ResponseWriter, r *http.Request, userID, authVersion int64) error {
 	raw, hash, csrf, err := auth.NewSessionSecret()
 	if err != nil {
 		return err
 	}
 	exp := time.Now().Add(sessionTTL)
 	if err := s.st.CreateSession(r.Context(), store.NewSession{
-		TokenHash: hash,
-		UserID:    userID,
-		CSRF:      csrf,
-		ExpiresAt: exp,
+		TokenHash:   hash,
+		UserID:      userID,
+		CSRF:        csrf,
+		ExpiresAt:   exp,
+		AuthVersion: authVersion,
 	}); err != nil {
 		return err
 	}
@@ -254,7 +262,11 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	if err := s.st.DeleteExpiredSessions(r.Context(), now); err != nil {
 		s.log.Error("delete expired sessions", "err", err.Error())
 	}
-	if err := s.issueSession(w, r, user.ID); err != nil {
+	if err := s.issueSession(w, r, user.ID, user.AuthVersion); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
 		s.log.Error("create session", "err", err.Error())
 		writeError(w, http.StatusInternalServerError, "internal")
 		return
@@ -350,7 +362,7 @@ func (s *server) postSetup(w http.ResponseWriter, r *http.Request) {
 	if s.writeStoreErr(w, r, err) {
 		return
 	}
-	if err := s.issueSession(w, r, user.ID); err != nil {
+	if err := s.issueSession(w, r, user.ID, user.AuthVersion); err != nil {
 		s.log.Error("create session", "err", err.Error())
 		writeError(w, http.StatusInternalServerError, "internal")
 		return
@@ -537,11 +549,16 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tok, err := s.st.CreateAPIToken(r.Context(), store.NewAPIToken{
-		UserID:    p.User.ID,
-		Name:      name,
-		Prefix:    prefix,
-		TokenHash: hash,
+		UserID:      p.User.ID,
+		Name:        name,
+		Prefix:      prefix,
+		TokenHash:   hash,
+		AuthVersion: p.User.AuthVersion,
 	})
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
 	if s.writeStoreErr(w, r, err) {
 		return
 	}

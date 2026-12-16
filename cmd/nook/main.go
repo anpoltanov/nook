@@ -40,13 +40,9 @@ func main() {
 	slog.SetDefault(log)
 
 	args := os.Args[1:]
-	cmd := "serve"
-	if len(args) > 0 {
-		cmd = args[0]
-		args = args[1:]
-	}
-	if len(args) > 0 {
-		fmt.Fprintf(os.Stderr, "nook: %s: unexpected argument %q\n%s", cmd, args[0], usage)
+	cmd, args, err := splitCommand(args)
+	if err != nil {
+		fmt.Fprint(os.Stderr, err.Error())
 		os.Exit(2)
 	}
 
@@ -68,6 +64,27 @@ func main() {
 	if runErr != nil {
 		log.Error("stopped", "err", runErr.Error(), "command", cmd)
 		os.Exit(1)
+	}
+}
+
+// splitCommand separates the subcommand from its arguments.
+// serve and healthcheck take none. user keeps the rest, including flags.
+func splitCommand(args []string) (string, []string, error) {
+	cmd := "serve"
+	if len(args) > 0 {
+		cmd = args[0]
+		args = args[1:]
+	}
+	switch cmd {
+	case "user", "help", "-h", "--help":
+		return cmd, args, nil
+	case "serve", "healthcheck":
+		if len(args) > 0 {
+			return "", nil, fmt.Errorf("nook: %s: unexpected argument %q\n%s", cmd, args[0], usage)
+		}
+		return cmd, args, nil
+	default:
+		return "", nil, fmt.Errorf("nook: unknown command %q\n%s", cmd, usage)
 	}
 }
 

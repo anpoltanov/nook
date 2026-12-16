@@ -21,8 +21,11 @@ type User struct {
 	Theme        string
 	IsAdmin      bool
 	Disabled     bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// AuthVersion increases when the password changes. Session and token
+	// inserts must carry the version they authenticated against.
+	AuthVersion int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // NewUser is the input for creating an account. The password is already hashed.
@@ -61,10 +64,11 @@ type Session struct {
 
 // NewSession is the input for CreateSession.
 type NewSession struct {
-	TokenHash string
-	UserID    int64
-	CSRF      string
-	ExpiresAt time.Time
+	TokenHash   string
+	UserID      int64
+	CSRF        string
+	ExpiresAt   time.Time
+	AuthVersion int64
 }
 
 // APIToken is a bearer credential for one user. The secret is not stored.
@@ -79,10 +83,11 @@ type APIToken struct {
 
 // NewAPIToken is the input for CreateAPIToken. TokenHash is the hash of the secret.
 type NewAPIToken struct {
-	UserID    int64
-	Name      string
-	Prefix    string
-	TokenHash string
+	UserID      int64
+	Name        string
+	Prefix      string
+	TokenHash   string
+	AuthVersion int64
 }
 
 // Store is the persistence surface. Product methods are added as features land.

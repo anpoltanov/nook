@@ -64,7 +64,7 @@ func insertUserRow(ctx context.Context, tx *sql.Tx, in store.NewUser) (store.Use
 			is_admin, disabled, created_at, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
 		RETURNING id, username, display_name, email, locale, timezone, theme,
-			is_admin, disabled, created_at, updated_at`,
+			is_admin, disabled, auth_version, created_at, updated_at`,
 		in.Username, in.DisplayName, in.Email, in.PasswordHash, locale, zone, theme,
 		boolInt(in.IsAdmin), now, now,
 	)
@@ -208,7 +208,10 @@ func (db *DB) ReplacePassword(ctx context.Context, userID int64, hash, keepSessi
 			DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`, userID, keepSessionHash); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id = ?`, userID)
+		if _, err = tx.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id = ?`, userID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE users SET auth_version = auth_version + 1 WHERE id = ?`, userID)
 		return err
 	})
 }
@@ -230,7 +233,7 @@ func (db *DB) SetPasswordHash(ctx context.Context, id int64, hash string) error 
 	return nil
 }
 
-const userCols = `id, username, display_name, email, locale, timezone, theme, is_admin, disabled, created_at, updated_at`
+const userCols = `id, username, display_name, email, locale, timezone, theme, is_admin, disabled, auth_version, created_at, updated_at`
 
 const userSelect = `SELECT ` + userCols + ` FROM users`
 
@@ -246,7 +249,7 @@ func scanUser(row scanner, withHash bool) (store.User, error) {
 	var created, updated string
 	dest := []any{
 		&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Locale, &u.Timezone, &u.Theme,
-		&admin, &disabled, &created, &updated,
+		&admin, &disabled, &u.AuthVersion, &created, &updated,
 	}
 	if withHash {
 		dest = append(dest, &u.PasswordHash)
@@ -272,6 +275,21 @@ func scanUserErr(row scanner, withHash bool) (store.User, error) {
 		return store.User{}, store.ErrNotFound
 	}
 	return u, err
+}
+
+func sameAuthVersion(ctx context.Context, tx *sql.Tx, userID, want int64) error {
+	var got int64
+	err := tx.QueryRowContext(ctx, `SELECT auth_version FROM users WHERE id = ?`, userID).Scan(&got)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return store.ErrConflict
+	}
+	return nil
 }
 
 func boolInt(v bool) int {

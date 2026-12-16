@@ -255,6 +255,42 @@ func copyCookies(in []*http.Cookie) []*http.Cookie {
 	return out
 }
 
+func TestBearerRateLimitIsPerToken(t *testing.T) {
+	h := testAPI(t, Options{Passwords: auth.FastParams(), BearerPerMin: 2})
+	c := &api{h: h}
+	if rec := c.call(http.MethodPost, "/api/v1/setup", map[string]string{
+		"username": "andrey", "password": "a-long-secret",
+	}, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("setup %d %s", rec.Code, rec.Body.String())
+	}
+	mint := func(name string) string {
+		t.Helper()
+		rec := c.call(http.MethodPost, "/api/v1/me/tokens", map[string]string{"name": name}, "")
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("token %s %d %s", name, rec.Code, rec.Body.String())
+		}
+		var created tokenResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+			t.Fatal(err)
+		}
+		return created.Token
+	}
+	first := mint("one")
+	second := mint("two")
+	caller := &api{h: h}
+	for i := 0; i < 2; i++ {
+		if rec := caller.call(http.MethodGet, "/api/v1/me", nil, "Bearer "+first); rec.Code != http.StatusOK {
+			t.Fatalf("first token call %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := caller.call(http.MethodGet, "/api/v1/me", nil, "Bearer "+first); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("first token limit %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := caller.call(http.MethodGet, "/api/v1/me", nil, "Bearer "+second); rec.Code != http.StatusOK {
+		t.Fatalf("second token %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestLoginRateLimit(t *testing.T) {
 	h := testAPI(t, Options{Passwords: auth.FastParams(), UsernameFailures: 2, IPAttempts: 20})
 	c := &api{h: h}

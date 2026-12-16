@@ -10,17 +10,28 @@ import (
 )
 
 func (db *DB) CreateAPIToken(ctx context.Context, in store.NewAPIToken) (store.APIToken, error) {
-	now := formatTime(time.Now())
-	row := db.sql.QueryRowContext(ctx, `
-		INSERT INTO api_tokens (user_id, name, prefix, token_hash, created_at)
-		VALUES (?, ?, ?, ?, ?)
-		RETURNING id, user_id, name, prefix, created_at, last_used_at`,
-		in.UserID, in.Name, in.Prefix, in.TokenHash, now,
-	)
-	tok, err := scanToken(row)
-	if isUnique(err) {
-		return store.APIToken{}, store.ErrConflict
-	}
+	var tok store.APIToken
+	err := db.tx(ctx, func(tx *sql.Tx) error {
+		if err := sameAuthVersion(ctx, tx, in.UserID, in.AuthVersion); err != nil {
+			return err
+		}
+		now := formatTime(time.Now())
+		row := tx.QueryRowContext(ctx, `
+			INSERT INTO api_tokens (user_id, name, prefix, token_hash, created_at)
+			VALUES (?, ?, ?, ?, ?)
+			RETURNING id, user_id, name, prefix, created_at, last_used_at`,
+			in.UserID, in.Name, in.Prefix, in.TokenHash, now,
+		)
+		scanned, err := scanToken(row)
+		if isUnique(err) {
+			return store.ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		tok = scanned
+		return nil
+	})
 	return tok, err
 }
 
@@ -47,7 +58,7 @@ func (db *DB) LookupAPIToken(ctx context.Context, tokenHash string) (store.APITo
 	row := db.sql.QueryRowContext(ctx, `
 		SELECT t.id, t.user_id, t.name, t.prefix, t.created_at, t.last_used_at,
 			u.id, u.username, u.display_name, u.email, u.locale, u.timezone, u.theme,
-			u.is_admin, u.disabled, u.created_at, u.updated_at
+			u.is_admin, u.disabled, u.auth_version, u.created_at, u.updated_at
 		FROM api_tokens t
 		JOIN users u ON u.id = t.user_id
 		WHERE t.token_hash = ?`, tokenHash)
@@ -60,7 +71,7 @@ func (db *DB) LookupAPIToken(ctx context.Context, tokenHash string) (store.APITo
 	err := row.Scan(
 		&tok.ID, &tok.UserID, &tok.Name, &tok.Prefix, &created, &last,
 		&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Locale, &u.Timezone, &u.Theme,
-		&admin, &disabled, &ucreated, &uupdated,
+		&admin, &disabled, &u.AuthVersion, &ucreated, &uupdated,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.APIToken{}, store.User{}, store.ErrNotFound

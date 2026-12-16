@@ -28,3 +28,20 @@ func TestCheckHealth(t *testing.T) {
 		t.Fatal("expected error for a closed server")
 	}
 }
+
+func TestSplitCommandKeepsUserArguments(t *testing.T) {
+	cmd, args, err := splitCommand([]string{"user", "add", "andrey", "--admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd != "user" || len(args) != 3 || args[0] != "add" || args[1] != "andrey" || args[2] != "--admin" {
+		t.Fatalf("cmd %q args %#v", cmd, args)
+	}
+	cmd, args, err = splitCommand([]string{"user", "password", "andrey"})
+	if err != nil || cmd != "user" || len(args) != 2 {
+		t.Fatalf("password cmd %q args %#v err %v", cmd, args, err)
+	}
+	if _, _, err := splitCommand([]string{"serve", "extra"}); err == nil {
+		t.Fatal("serve should reject an extra argument")
+	}
+}

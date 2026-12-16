@@ -52,7 +52,7 @@ func TestUsersSessionsAndTokens(t *testing.T) {
 
 	exp := time.Now().Add(time.Hour)
 	if err := db.CreateSession(ctx, store.NewSession{
-		TokenHash: "sess", UserID: user.ID, CSRF: "csrf", ExpiresAt: exp,
+		TokenHash: "sess", UserID: user.ID, CSRF: "csrf", ExpiresAt: exp, AuthVersion: user.AuthVersion,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestUsersSessionsAndTokens(t *testing.T) {
 		t.Fatalf("session %+v user %+v err %v", sess, got, err)
 	}
 	if err := db.CreateSession(ctx, store.NewSession{
-		TokenHash: "old", UserID: user.ID, CSRF: "x", ExpiresAt: time.Now().Add(-time.Minute),
+		TokenHash: "old", UserID: user.ID, CSRF: "x", ExpiresAt: time.Now().Add(-time.Minute), AuthVersion: user.AuthVersion,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestUsersSessionsAndTokens(t *testing.T) {
 	}
 
 	tok, err := db.CreateAPIToken(ctx, store.NewAPIToken{
-		UserID: user.ID, Name: "owui", Prefix: "nok_abcd1234", TokenHash: "tokhash",
+		UserID: user.ID, Name: "owui", Prefix: "nok_abcd1234", TokenHash: "tokhash", AuthVersion: user.AuthVersion,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +155,30 @@ func TestLastAdmin(t *testing.T) {
 	}
 	if other.ID == admin.ID {
 		t.Fatal("ids")
+	}
+}
+
+func TestStaleAuthVersionCannotCreateSessionOrToken(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	user, err := db.CreateUser(ctx, store.NewUser{Username: "andrey", DisplayName: "Andrey", PasswordHash: "h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReplacePassword(ctx, user.ID, "new-hash", ""); err != nil {
+		t.Fatal(err)
+	}
+	err = db.CreateSession(ctx, store.NewSession{
+		TokenHash: "sess", UserID: user.ID, CSRF: "csrf", ExpiresAt: time.Now().Add(time.Hour), AuthVersion: user.AuthVersion,
+	})
+	if !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("session err %v", err)
+	}
+	_, err = db.CreateAPIToken(ctx, store.NewAPIToken{
+		UserID: user.ID, Name: "owui", Prefix: "nok_abcd1234", TokenHash: "tok", AuthVersion: user.AuthVersion,
+	})
+	if !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("token err %v", err)
 	}
 }
 

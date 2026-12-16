@@ -10,23 +10,28 @@ import (
 )
 
 func (db *DB) CreateSession(ctx context.Context, in store.NewSession) error {
-	now := formatTime(time.Now())
-	_, err := db.sql.ExecContext(ctx, `
-		INSERT INTO sessions (token_hash, user_id, csrf, created_at, expires_at, last_seen_at)
-		VALUES (?, ?, ?, ?, ?, ?)`,
-		in.TokenHash, in.UserID, in.CSRF, now, formatTime(in.ExpiresAt), now,
-	)
-	if isUnique(err) {
-		return store.ErrConflict
-	}
-	return err
+	return db.tx(ctx, func(tx *sql.Tx) error {
+		if err := sameAuthVersion(ctx, tx, in.UserID, in.AuthVersion); err != nil {
+			return err
+		}
+		now := formatTime(time.Now())
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO sessions (token_hash, user_id, csrf, created_at, expires_at, last_seen_at)
+			VALUES (?, ?, ?, ?, ?, ?)`,
+			in.TokenHash, in.UserID, in.CSRF, now, formatTime(in.ExpiresAt), now,
+		)
+		if isUnique(err) {
+			return store.ErrConflict
+		}
+		return err
+	})
 }
 
 func (db *DB) LookupSession(ctx context.Context, tokenHash string) (store.Session, store.User, error) {
 	row := db.sql.QueryRowContext(ctx, `
 		SELECT s.token_hash, s.user_id, s.csrf, s.created_at, s.expires_at, s.last_seen_at,
 			u.id, u.username, u.display_name, u.email, u.locale, u.timezone, u.theme,
-			u.is_admin, u.disabled, u.created_at, u.updated_at
+			u.is_admin, u.disabled, u.auth_version, u.created_at, u.updated_at
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ?`, tokenHash)
@@ -38,7 +43,7 @@ func (db *DB) LookupSession(ctx context.Context, tokenHash string) (store.Sessio
 	err := row.Scan(
 		&sess.TokenHash, &sess.UserID, &sess.CSRF, &created, &expires, &seen,
 		&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Locale, &u.Timezone, &u.Theme,
-		&admin, &disabled, &ucreated, &uupdated,
+		&admin, &disabled, &u.AuthVersion, &ucreated, &uupdated,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Session{}, store.User{}, store.ErrNotFound
