@@ -88,6 +88,13 @@ func TestPlaceholderPage(t *testing.T) {
 	if manifest["name"] != "nook" || manifest["display"] != "standalone" {
 		t.Fatalf("manifest %#v", manifest)
 	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/settings", nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "nook") {
+		t.Fatalf("spa status %d body %s", rec.Code, rec.Body.String())
+	}
 }
 
 func testHandler(t *testing.T) (http.Handler, *sqlite.DB) {

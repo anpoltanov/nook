@@ -1,0 +1,434 @@
+import { useEffect, useRef, useState } from "preact/hooks"
+import { api } from "./api.js"
+import { dueLabel, dueState, moveCardsText, t } from "./i18n.js"
+
+const COLORS = ["#3c4f8a", "#a85b45", "#2f6f55", "#6d4c7d"]
+
+export function BoardPage({ id, user, locale, go }) {
+  const [board, setBoard] = useState(null)
+  const [missing, setMissing] = useState(false)
+  const [query, setQuery] = useState("")
+  const [menu, setMenu] = useState(null)
+  const [renaming, setRenaming] = useState(null)
+  const [ask, setAsk] = useState(null)
+  const [dialog, setDialog] = useState(null)
+  const [drag, setDrag] = useState(null)
+  const [dropList, setDropList] = useState(null)
+  const [invite, setInvite] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState("")
+  const loadGen = useRef(0)
+  const cancelRename = useRef(false)
+  const dragRef = useRef(null)
+
+  async function load() {
+    const gen = ++loadGen.current
+    const res = await api("/api/v1/boards/" + id)
+    if (gen !== loadGen.current) return
+    if (res.status === 401) return
+    if (res.status === 200) { setBoard(res.data); setMissing(false) }
+    else if (res.status === 404) setMissing(true)
+  }
+  useEffect(() => { load() }, [id, locale])
+
+  useEffect(() => {
+    const source = new EventSource("/api/v1/boards/" + id + "/events")
+    let timer
+    const refresh = () => {
+      clearTimeout(timer)
+      timer = setTimeout(load, 40)
+    }
+    const types = ["card.created", "card.updated", "card.moved", "column.added", "column.updated", "column.moved", "column.removed", "board.updated", "resync"]
+    types.forEach((type) => source.addEventListener(type, refresh))
+    return () => { clearTimeout(timer); source.close() }
+  }, [id])
+
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key === "/" && !typing(e.target)) {
+        e.preventDefault()
+        document.getElementById("q")?.focus()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
+
+  if (missing) return <main class="page"><p>{t("error.forbidden")}</p></main>
+  if (!board) return <main><p class="note">{t("common.loading")}</p></main>
+
+  const canEdit = board.role === "owner" || board.role === "editor"
+  const needle = query.trim().toLowerCase()
+
+  async function addColumn(title) {
+    setAdding(false)
+    const name = title.trim()
+    if (!name) return
+    const res = await api("/api/v1/boards/" + id + "/lists", { method: "POST", body: { title: name } })
+    if (res.status === 201) { setError(""); load() }
+    else setError(t("error.validation"))
+  }
+
+  async function rename(column, title) {
+    const res = await api("/api/v1/lists/" + column.id, { method: "PATCH", body: { title } })
+    setRenaming(null)
+    if (res.status === 200) { setError(""); load() }
+    else setError(t("error.validation"))
+  }
+
+  async function shift(column, direction) {
+    const lists = board.lists
+    const index = lists.findIndex((item) => item.id === column.id)
+    const target = index + direction
+    if (target < 0 || target >= lists.length) return
+    const before = direction < 0 ? lists[target].id : (lists[target + 1] ? lists[target + 1].id : null)
+    const res = await api("/api/v1/lists/" + column.id + "/move", { method: "POST", body: { before_id: before } })
+    setMenu(null)
+    if (res.status === 200) { setError(""); load() }
+  }
+
+  async function removeColumn(column, target) {
+    const res = await api("/api/v1/lists/" + column.id + "/remove", {
+      method: "POST",
+      body: target ? { target_list_id: target } : {},
+    })
+    setAsk(null)
+    setMenu(null)
+    if (res.status === 200) { setError(""); load() }
+    else if (res.data?.error === "last_column") setError(t("column.last"))
+    else setError(t("error.generic"))
+  }
+
+  function onPointerDown(event, card) {
+    if (!canEdit || event.button !== 0) return
+    const startX = event.clientX
+    const startY = event.clientY
+    let moved = false
+    function move(ev) {
+      if (!moved && (ev.clientX - startX) ** 2 + (ev.clientY - startY) ** 2 < 16) return
+      moved = true
+      dragRef.current = card
+      setDrag({ card, x: ev.clientX, y: ev.clientY })
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)
+      const list = under?.closest?.("[data-list]")
+      setDropList(list ? Number(list.dataset.list) : null)
+    }
+    function finish(ev, commit) {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      window.removeEventListener("pointercancel", cancel)
+      setDrag(null)
+      setDropList(null)
+      dragRef.current = null
+      if (!commit || !moved) {
+        if (commit && !moved) setDialog(card)
+        return
+      }
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)
+      const list = under?.closest?.("[data-list]")
+      if (!list) return
+      const listId = Number(list.dataset.list)
+      let before = null
+      const nodes = [...list.querySelectorAll("[data-card]")].filter((node) => node.dataset.card !== String(card.id))
+      for (const node of nodes) {
+        const box = node.getBoundingClientRect()
+        if (ev.clientY < box.top + box.height / 2) { before = Number(node.dataset.card); break }
+      }
+      moveCard(card, listId, before)
+    }
+    function up(ev) { finish(ev, true) }
+    function cancel() { finish(null, false) }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+    window.addEventListener("pointercancel", cancel)
+  }
+
+  async function moveCard(card, listId, before) {
+    const res = await api("/api/v1/cards/" + card.id + "/move", {
+      method: "POST",
+      body: { list_id: listId, before_id: before, version: card.version },
+    })
+    if (res.status === 409) setError(t("error.conflict"))
+    else if (res.status === 200) setError("")
+    load()
+  }
+
+  return (
+    <main>
+      <div class="top" style={{ position: "static", border: 0, padding: "8px 4px", background: "transparent" }}>
+        <h1 class="board-name" style={{ margin: 0 }}>{board.title}</h1>
+        <input id="q" class="search" placeholder={t("board.search")} value={query} autocomplete="off" onInput={(e) => setQuery(e.currentTarget.value)} />
+        <div class="who">
+          {board.members.map((member) => (
+            <span class="av" key={member.user_id} title={member.display_name} style={{ background: COLORS[member.user_id % COLORS.length] }}>
+              {(member.display_name || member.username).trim().slice(0, 1).toUpperCase()}
+            </span>
+          ))}
+        </div>
+        {board.role === "owner" && <button type="button" class="ghost" onClick={() => setInvite(true)}>+</button>}
+      </div>
+      {error && <p class="error">{error}</p>}
+      <div class="cols">
+        {board.lists.map((column) => {
+          const cards = (column.cards || []).filter((card) => !needle || card.title.toLowerCase().includes(needle))
+          return (
+            <section class={"col" + (dropList === column.id ? " drop" : "")} data-list={column.id} key={column.id}>
+              <div class="col-h">
+                {renaming === column.id
+                  ? <input class="rename-input" defaultValue={column.title} aria-label={column.title} autoFocus onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur()
+                    if (e.key === "Escape") { cancelRename.current = true; setRenaming(null) }
+                  }} onBlur={(e) => { if (cancelRename.current) { cancelRename.current = false; return } rename(column, e.currentTarget.value) }} />
+                  : <span>{column.title}</span>}
+                <span class="col-tools">
+                  <b>{(column.cards || []).length}</b>
+                  {canEdit && <button type="button" class="icon" aria-label={t("column.menu")} onClick={() => { setMenu(menu === column.id ? null : column.id); setAsk(null) }}>⋯</button>}
+                </span>
+              </div>
+              {menu === column.id && (
+                <div class="colmenu">
+                  <button type="button" onClick={() => { setRenaming(column.id); setMenu(null) }}>{t("column.rename")}</button>
+                  <button type="button" onClick={() => shift(column, -1)}>{t("column.moveLeft")}</button>
+                  <button type="button" onClick={() => shift(column, 1)}>{t("column.moveRight")}</button>
+                  <button type="button" onClick={() => { setAsk(column.id); setMenu(null) }}>{t("column.delete")}</button>
+                </div>
+              )}
+              {ask === column.id && (
+                <div class="colask">
+                  <p>{(column.cards || []).length ? moveCardsText(column.cards.length) : t("column.deleteEmpty")}</p>
+                  {(column.cards || []).length > 0 && (
+                    <select data-target={column.id} defaultValue="">
+                      <option value="" disabled>{t("column.target")}</option>
+                      {board.lists.filter((item) => item.id !== column.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}
+                    </select>
+                  )}
+                  <button type="button" onClick={() => {
+                    const select = document.querySelector(`[data-target="${column.id}"]`)
+                    const target = select && select.value ? Number(select.value) : null
+                    if ((column.cards || []).length && !target) return
+                    removeColumn(column, target)
+                  }}>{t("common.delete")}</button>
+                  <button type="button" onClick={() => setAsk(null)}>{t("common.cancel")}</button>
+                </div>
+              )}
+              <div>
+                {cards.map((card) => <CardView key={card.id} card={card} canEdit={canEdit} timeZone={user.timezone} onPointerDown={onPointerDown} onOpen={setDialog} />)}
+              </div>
+              {cards.length === 0 && <div class="empty">{t("column.empty")}</div>}
+              {canEdit && <button type="button" class="add-card" onClick={() => setDialog({ creating: true, list_id: column.id, title: "", body_md: "", done: false, due_on: "", version: 0 })}>{t("card.new")}</button>}
+            </section>
+          )
+        })}
+        {canEdit && (adding
+          ? <input class="rename-input add-col" aria-label={t("column.add")} autoFocus onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur()
+            if (e.key === "Escape") { cancelRename.current = true; setAdding(false) }
+          }} onBlur={(e) => { if (cancelRename.current) { cancelRename.current = false; return } addColumn(e.currentTarget.value) }} />
+          : <button type="button" class="add-col" onMouseDown={(e) => e.preventDefault()} onClick={() => setAdding(true)}>{t("board.addColumn")}</button>)}
+      </div>
+      {drag && (
+        <div class="card drag-ghost" style={{ left: drag.x, top: drag.y }}>
+          <h3><span>{drag.card.title}</span></h3>
+        </div>
+      )}
+      {dialog && (
+        <CardDialog
+          card={dialog}
+          lists={board.lists}
+          boardId={Number(id)}
+          canEdit={canEdit}
+          onClose={() => setDialog(null)}
+          onSaved={() => { setDialog(null); setError(""); load() }}
+          onConflict={() => { setError(t("error.conflict")); load() }}
+        />
+      )}
+      {invite && <Invite boardId={Number(id)} onClose={() => setInvite(false)} onSaved={() => { setInvite(false); setError(""); load() }} />}
+    </main>
+  )
+}
+
+function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
+  const state = dueState(card.due_on, card.done, timeZone)
+  const cls = "card" + (state === "over" ? " hl-over" : state === "soon" ? " hl-soon" : "")
+  function openFromKey(e) {
+    if (e.key !== "Enter" && e.key !== " ") return
+    e.preventDefault()
+    onOpen(card)
+  }
+  return (
+    <article class={cls} data-card={card.id} tabIndex={0} role="button" aria-label={card.title} onKeyDown={openFromKey} onClick={() => { if (!canEdit) onOpen(card) }} onPointerDown={(e) => { if (canEdit) onPointerDown(e, card) }}>
+      <h3>
+        {card.done && <span class="done-mark" aria-hidden="true">✓</span>}
+        <span>{card.title}</span>
+      </h3>
+      {(card.due_on || state === "over") && (
+        <footer>
+          {card.due_on && <span class={"due" + (card.done ? "" : " " + (state || "later"))}>{dueLabel(card.due_on, timeZone)}</span>}
+          {state === "over" && <span class="flag">{t("card.overdue")}</span>}
+        </footer>
+      )}
+    </article>
+  )
+}
+
+function CardDialog({ card, lists, boardId, canEdit, onClose, onSaved, onConflict }) {
+  const ref = useRef(null)
+  const previewGen = useRef(0)
+  const [title, setTitle] = useState(card.title || "")
+  const [body, setBody] = useState(card.body_md || "")
+  const [done, setDone] = useState(!!card.done)
+  const [due, setDue] = useState(card.due_on || "")
+  const [listId, setListId] = useState(card.list_id)
+  const [version, setVersion] = useState(card.version)
+  const [mode, setMode] = useState("write")
+  const [help, setHelp] = useState(false)
+  const [preview, setPreview] = useState(card.body_html || "")
+  const [error, setError] = useState("")
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    const root = ref.current
+    const previous = document.activeElement
+    const items = () => [...root.querySelectorAll("button,input,select,textarea")].filter((el) => !el.disabled)
+    items()[0]?.focus()
+    function onKey(e) {
+      if (e.key === "Escape") { onClose(); return }
+      if (e.key !== "Tab") return
+      const list = items()
+      if (!list.length) return
+      const first = list[0]
+      const last = list[list.length - 1]
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    }
+    document.addEventListener("keydown", onKey)
+    return () => { document.removeEventListener("keydown", onKey); previous?.focus?.() }
+  }, [])
+
+  useEffect(() => {
+    if (mode !== "preview") return
+    const gen = ++previewGen.current
+    const timer = setTimeout(async () => {
+      const res = await api("/api/v1/preview/markdown", { method: "POST", body: { source: body, board_id: boardId } })
+      if (gen !== previewGen.current || res.status !== 200) return
+      setPreview(res.data.html || "")
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [body, mode, boardId])
+
+  async function save(e) {
+    e.preventDefault()
+    if (saving) return
+    setSaving(true)
+    setError("")
+    try {
+      if (card.creating) {
+        const res = await api("/api/v1/boards/" + boardId + "/cards", {
+          method: "POST",
+          body: { list_id: listId, title, body_md: body, done, due_on: due },
+        })
+        if (res.status === 201) onSaved()
+        else setError(t("error.validation"))
+        return
+      }
+      const res = await api("/api/v1/cards/" + card.id, {
+        method: "PATCH",
+        body: { title, body_md: body, done, due_on: due || null, version },
+      })
+      if (res.status === 409) { onConflict(); onClose(); return }
+      if (res.status !== 200) { setError(t("error.validation")); return }
+      setVersion(res.data.version)
+      if (listId !== card.list_id) {
+        const moved = await api("/api/v1/cards/" + card.id + "/move", {
+          method: "POST",
+          body: { list_id: listId, version: res.data.version },
+        })
+        if (moved.status === 409) { onConflict(); onClose(); return }
+        if (moved.status !== 200) { setError(t("error.generic")); return }
+      }
+      onSaved()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <form class="panel" role="dialog" aria-modal="true" aria-labelledby="card-title" ref={ref} onSubmit={save}>
+        <div class="panel-h">
+          <input id="card-title" class="title-input" value={title} disabled={!canEdit} aria-label={t("card.title")} onInput={(e) => setTitle(e.currentTarget.value)} />
+          <button type="button" class="x" aria-label={t("card.close")} onClick={onClose}>×</button>
+        </div>
+        <div class="moves">
+          <label>{t("card.move")}<select value={listId} disabled={!canEdit} onChange={(e) => setListId(Number(e.currentTarget.value))}>{lists.map((list) => <option value={list.id} key={list.id}>{list.title}</option>)}</select></label>
+          <label>{t("card.due")}<input type="date" value={due} disabled={!canEdit} onInput={(e) => setDue(e.currentTarget.value)} /></label>
+          <label class="check"><input type="checkbox" checked={done} disabled={!canEdit} onChange={(e) => setDone(e.currentTarget.checked)} /> {t("card.done")}</label>
+        </div>
+        <div class="md-bar">
+          <h3>{t("card.description")}</h3>
+          <span class="grow" />
+          <button type="button" class="icon" aria-label={t("card.tips")} onClick={() => setHelp((v) => !v)}>?</button>
+          <div class="seg">
+            <button type="button" aria-pressed={mode === "write"} onClick={() => setMode("write")}>{t("card.write")}</button>
+            <button type="button" aria-pressed={mode === "preview"} onClick={() => setMode("preview")}>{t("card.preview")}</button>
+          </div>
+        </div>
+        {help && (
+          <p class="cheat">
+            <code>**{t("md.bold")}**</code> · <code>*{t("md.italic")}*</code> · <code>~~{t("md.strike")}~~</code> · <code>`{t("md.code")}`</code><br />
+            <code>```</code> · {t("md.fence")} · {t("md.table")} · <code>- [ ]</code> · {t("md.task")} · https:// · <code>@{t("md.mention")}</code>
+          </p>
+        )}
+        {mode === "write"
+          ? <textarea class="md" value={body} disabled={!canEdit} onInput={(e) => setBody(e.currentTarget.value)} />
+          : <div class="md-preview" dangerouslySetInnerHTML={{ __html: preview || "—" }} />}
+        {error && <p class="error">{error}</p>}
+        {canEdit && (
+          <div class="dialog-actions">
+            <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>
+            <button class="primary" type="submit" disabled={saving}>{t("card.save")}</button>
+          </div>
+        )}
+      </form>
+    </div>
+  )
+}
+
+function Invite({ boardId, onClose, onSaved }) {
+  const [username, setUsername] = useState("")
+  const [role, setRole] = useState("editor")
+  const [error, setError] = useState("")
+  async function submit(e) {
+    e.preventDefault()
+    const res = await api("/api/v1/boards/" + boardId + "/members", { method: "POST", body: { username, role } })
+    if (res.status === 201) onSaved()
+    else if (res.status === 404) setError(t("error.forbidden"))
+    else setError(t("error.validation"))
+  }
+  return (
+    <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <form class="panel invite" onSubmit={submit}>
+        <h2>{t("nav.people")}</h2>
+        <label class="field"><span>{t("users.username")}</span><input value={username} onInput={(e) => setUsername(e.currentTarget.value)} /></label>
+        <label class="field"><span>{t("members.role")}</span>
+          <select value={role} onChange={(e) => setRole(e.currentTarget.value)}>
+            <option value="owner">owner</option>
+            <option value="editor">editor</option>
+            <option value="commenter">commenter</option>
+            <option value="viewer">viewer</option>
+          </select>
+        </label>
+        {error && <p class="error">{error}</p>}
+        <div class="dialog-actions">
+          <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>
+          <button class="primary" type="submit">{t("common.save")}</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function typing(target) {
+  const tag = target?.tagName
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable
+}

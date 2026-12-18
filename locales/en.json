@@ -94,6 +94,7 @@
   "users.disabled": "Disabled",
   "users.username": "Username",
   "users.password": "Password",
+  "members.role": "Role",
   "users.created": "Account created.",
   "common.save": "Save",
   "common.cancel": "Cancel",

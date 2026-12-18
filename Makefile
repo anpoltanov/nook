@@ -1,4 +1,4 @@
-.PHONY: run test vet build check docker
+.PHONY: run test vet build web check docker
 
 GO ?= go
 BINARY := bin/nook
@@ -12,6 +12,10 @@ test:
 
 vet:
 	$(GO) vet ./...
+
+web:
+	npm --prefix web ci
+	npm --prefix web run build
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags='$(LDFLAGS)' -o $(BINARY) ./cmd/nook

@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"path"
+	"strings"
 	"sync"
 	"time"
 
@@ -128,7 +130,7 @@ func New(log *slog.Logger, st store.Store, assets fs.FS, opt Options) http.Handl
 	mux.HandleFunc("PATCH /api/v1/cards/{id}", s.updateCard)
 	mux.HandleFunc("POST /api/v1/cards/{id}/move", s.moveCard)
 	mux.HandleFunc("POST /api/v1/preview/markdown", s.previewMarkdown)
-	mux.Handle("GET /", http.FileServer(http.FS(assets)))
+	mux.Handle("GET /", spaHandler(assets))
 	return securityHeaders(logRequests(log, mux))
 }
 
@@ -147,6 +149,32 @@ func writeHealth(w http.ResponseWriter, r *http.Request, st store.Store) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+func spaHandler(assets fs.FS) http.Handler {
+	files := http.FileServer(http.FS(assets))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if name == "" || name == "." {
+			files.ServeHTTP(w, r)
+			return
+		}
+		if _, err := fs.Stat(assets, name); err != nil {
+			if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" {
+				writeError(w, http.StatusNotFound, "not_found")
+				return
+			}
+			if path.Ext(name) != "" {
+				http.NotFound(w, r)
+				return
+			}
+			clone := r.Clone(r.Context())
+			clone.URL.Path = "/"
+			files.ServeHTTP(w, clone)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
 }
 
 func securityHeaders(next http.Handler) http.Handler {

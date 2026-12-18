@@ -536,7 +536,7 @@ type columnBody struct {
 	ID       int64      `json:"id"`
 	Title    string     `json:"title"`
 	Position string     `json:"position"`
-	Cards    []cardBody `json:"cards,omitempty"`
+	Cards    []cardBody `json:"cards"`
 }
 
 func columnJSON(c store.Column) columnBody {
