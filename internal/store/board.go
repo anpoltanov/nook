@@ -4,17 +4,20 @@ import "time"
 
 // Actor is the user performing a write. TokenPrefix is empty for a cookie session.
 // A non-empty prefix is written to the audit log with the change.
+// IsAdmin lets the instance admin archive or delete a board they are not a member of.
 type Actor struct {
 	UserID      int64
 	TokenPrefix string
+	IsAdmin     bool
 }
 
 // Board is a board the caller belongs to.
 type Board struct {
-	ID      int64
-	Title   string
-	Version int64
-	Role    string
+	ID       int64
+	Title    string
+	Version  int64
+	Role     string
+	Archived bool
 }
 
 // Member is a user on a board.
@@ -52,13 +55,16 @@ type Card struct {
 }
 
 // BoardView is the snapshot the board page loads.
+// ArchivedCards are hidden from the columns until they are restored.
 type BoardView struct {
-	ID      int64
-	Title   string
-	Version int64
-	Role    string
-	Members []Member
-	Columns []Column
+	ID            int64
+	Title         string
+	Version       int64
+	Role          string
+	Archived      bool
+	Members       []Member
+	Columns       []Column
+	ArchivedCards []Card
 }
 
 // NewCard is the input for CreateCard. DueOn empty means no due date.

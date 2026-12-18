@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { api } from "./api.js"
 import { applyTheme, t } from "./i18n.js"
+import { notify } from "./ui.jsx"
 
 const ZONES = ["UTC", "Europe/Moscow", "Europe/Kaliningrad", "Europe/Samara", "Asia/Yekaterinburg", "Asia/Omsk", "Asia/Krasnoyarsk", "Asia/Irkutsk", "Asia/Yakutsk", "Asia/Vladivostok", "Europe/Berlin", "Europe/Helsinki", "America/New_York"]
 
@@ -8,10 +9,14 @@ export function Login({ onDone }) {
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
   async function submit(e) {
     e.preventDefault()
+    if (busy) return
+    setBusy(true)
     setError("")
     const res = await api("/api/v1/auth/login", { method: "POST", body: { username, password } })
+    setBusy(false)
     if (res.status === 200) { onDone(res.data); return }
     if (res.status === 403) setError(t("login.disabled"))
     else if (res.status === 429) setError(t("login.rate"))
@@ -24,7 +29,7 @@ export function Login({ onDone }) {
         <label class="field"><span>{t("login.username")}</span><input value={username} autocomplete="username" onInput={(e) => setUsername(e.currentTarget.value)} /></label>
         <label class="field"><span>{t("login.password")}</span><input type="password" value={password} autocomplete="current-password" onInput={(e) => setPassword(e.currentTarget.value)} /></label>
         {error && <p class="error">{error}</p>}
-        <button class="primary" type="submit">{t("login.submit")}</button>
+        <button class="primary" type="submit" disabled={busy}>{t("login.submit")}</button>
       </form>
     </div>
   )
@@ -35,9 +40,13 @@ export function Setup({ onDone }) {
   const [display, setDisplay] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
   async function submit(e) {
     e.preventDefault()
+    if (busy) return
+    setBusy(true)
     const res = await api("/api/v1/setup", { method: "POST", body: { username, password, display_name: display } })
+    setBusy(false)
     if (res.status === 201) { onDone(res.data); return }
     if (res.data?.field) setError(t("error.validation"))
     else if (res.status === 409) setError(t("setup.closed"))
@@ -52,7 +61,7 @@ export function Setup({ onDone }) {
         <label class="field"><span>{t("setup.displayName")}</span><input value={display} onInput={(e) => setDisplay(e.currentTarget.value)} /></label>
         <label class="field"><span>{t("login.password")}</span><input type="password" value={password} autocomplete="new-password" onInput={(e) => setPassword(e.currentTarget.value)} /></label>
         {error && <p class="error">{error}</p>}
-        <button class="primary" type="submit">{t("setup.submit")}</button>
+        <button class="primary" type="submit" disabled={busy}>{t("setup.submit")}</button>
       </form>
     </div>
   )
@@ -62,63 +71,90 @@ export function BoardList({ go, locale }) {
   const [boards, setBoards] = useState([])
   const [title, setTitle] = useState("")
   const [error, setError] = useState("")
-  useEffect(() => {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
+  function load() {
     api("/api/v1/boards").then((res) => { if (res.status === 200) setBoards(res.data.boards || []) })
-  }, [locale])
+  }
+  useEffect(load, [locale])
   async function create(e) {
     e.preventDefault()
+    if (busy) return
+    setBusy(true)
     const res = await api("/api/v1/boards", { method: "POST", body: { title } })
+    setBusy(false)
     if (res.status === 201) go("/boards/" + res.data.id)
     else setError(res.data?.field ? t("error.validation") : t("error.generic"))
   }
+  const visible = boards.filter((board) => showArchived ? board.archived : !board.archived)
+  const archivedCount = boards.filter((board) => board.archived).length
   return (
     <main class="page">
-      <h1>{t("boards.title")}</h1>
-      {boards.length === 0 && <p class="lede">{t("boards.empty")}</p>}
+      <div class="row-actions">
+        <h1>{t("boards.title")}</h1>
+        <button type="button" class="primary" onClick={() => { setError(""); setTitle(""); setOpen(true) }}>{t("boards.create")}</button>
+      </div>
+      {visible.length === 0 && <p class="lede">{t("boards.empty")}</p>}
       <div class="board-list">
-        {boards.map((board) => (
+        {visible.map((board) => (
           <button type="button" class="board-link" key={board.id} onClick={() => go("/boards/" + board.id)}>
-            <b>{board.title}</b><span class="note">{board.role}</span>
+            <b>{board.title}</b><span class="note">{board.archived ? t("card.archived") : board.role}</span>
           </button>
         ))}
       </div>
-      <form class="sec" onSubmit={create}>
-        <h2>{t("boards.create")}</h2>
-        <label class="field"><span>{t("boards.name")}</span><input value={title} onInput={(e) => setTitle(e.currentTarget.value)} /></label>
-        {error && <p class="error">{error}</p>}
-        <button class="primary" type="submit">{t("boards.create")}</button>
-      </form>
+      {archivedCount > 0 && (
+        <button type="button" class="ghost sec" onClick={() => setShowArchived((v) => !v)}>
+          {showArchived ? t("boards.hideArchived") : t("boards.showArchived")}
+        </button>
+      )}
+      {open && (
+        <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false) }}>
+          <form class="panel" role="dialog" aria-modal="true" onSubmit={create}>
+            <h2>{t("boards.create")}</h2>
+            <label class="field"><span>{t("boards.name")}</span><input value={title} autoFocus onInput={(e) => setTitle(e.currentTarget.value)} /></label>
+            {error && <p class="error">{error}</p>}
+            <div class="dialog-actions">
+              <button type="button" class="ghost" onClick={() => setOpen(false)}>{t("common.cancel")}</button>
+              <button class="primary" type="submit" disabled={busy}>{t("boards.create")}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </main>
   )
 }
 
 export function Settings({ user, onUser, locale }) {
   const zones = ZONES.includes(user.timezone) ? ZONES : [user.timezone, ...ZONES]
+  const [busy, setBusy] = useState(false)
   async function save(patch) {
+    if (busy) return
+    setBusy(true)
     const res = await api("/api/v1/me", { method: "PATCH", body: patch })
+    setBusy(false)
     if (res.status === 200) await onUser(res.data)
   }
   return (
     <main class="page">
       <h1>{t("settings.title")}</h1>
-      <p class="lede">{t("settings.lead")}</p>
       <section class="sec">
         <h2>{t("settings.theme")}</h2>
         <div class="seg" role="group">
           {["light", "dark", "auto"].map((id) => (
-            <button type="button" key={id} aria-pressed={user.theme === id} onClick={() => { applyTheme(id); save({ theme: id }) }}>{t("settings.theme." + id)}</button>
+            <button type="button" key={id} disabled={busy} aria-pressed={user.theme === id} onClick={() => { applyTheme(id); save({ theme: id }) }}>{t("settings.theme." + id)}</button>
           ))}
         </div>
       </section>
       <section class="sec">
         <h2>{t("settings.language")}</h2>
         <div class="seg" role="group">
-          <button type="button" aria-pressed={locale === "en"} onClick={() => save({ locale: "en" })}>English</button>
-          <button type="button" aria-pressed={locale === "ru"} onClick={() => save({ locale: "ru" })}>Русский</button>
+          <button type="button" disabled={busy} aria-pressed={locale === "en"} onClick={() => save({ locale: "en" })}>English</button>
+          <button type="button" disabled={busy} aria-pressed={locale === "ru"} onClick={() => save({ locale: "ru" })}>Русский</button>
         </div>
       </section>
       <label class="field sec"><span>{t("settings.timezone")}</span>
-        <select value={user.timezone} onChange={(e) => save({ timezone: e.currentTarget.value })}>
+        <select value={user.timezone} disabled={busy} onChange={(e) => save({ timezone: e.currentTarget.value })}>
           {zones.map((zone) => <option key={zone} value={zone}>{zone}</option>)}
         </select>
       </label>
@@ -137,29 +173,39 @@ export function Profile({ user, onUser, locale }) {
   const [tokens, setTokens] = useState([])
   const [tokenName, setTokenName] = useState("")
   const [fresh, setFresh] = useState("")
+  const [busy, setBusy] = useState("")
   useEffect(() => {
     api("/api/v1/me/tokens").then((res) => { if (res.status === 200) setTokens(res.data.tokens || []) })
   }, [locale])
   async function saveProfile(e) {
     e.preventDefault()
+    if (busy) return
+    setBusy("profile")
     setError("")
     const res = await api("/api/v1/me", { method: "PATCH", body: { display_name: name, email } })
-    if (res.status === 200) { await onUser(res.data); setMessage(t("settings.saved")) }
+    setBusy("")
+    if (res.status === 200) { await onUser(res.data); setMessage(t("settings.saved")); notify(t("settings.saved")) }
     else setError(t("error.validation"))
   }
   async function savePassword(e) {
     e.preventDefault()
+    if (busy) return
     setError("")
     setMessage("")
-    if (next !== again) { setError(t("profile.passwordMismatch")); return }
+    if (next !== again) { setError(t("profile.passwordMismatch")); notify(t("profile.passwordMismatch")); return }
+    setBusy("password")
     const res = await api("/api/v1/me/password", { method: "POST", body: { current_password: current, new_password: next } })
-    if (res.status === 204) { setMessage(t("profile.passwordChanged")); setCurrent(""); setNext(""); setAgain("") }
+    setBusy("")
+    if (res.status === 204) { setMessage(t("profile.passwordChanged")); notify(t("profile.passwordChanged")); setCurrent(""); setNext(""); setAgain("") }
     else if (res.data?.field === "current_password") setError(t("profile.passwordWrong"))
     else setError(t("error.validation"))
   }
   async function createToken(e) {
     e.preventDefault()
+    if (busy) return
+    setBusy("token")
     const res = await api("/api/v1/me/tokens", { method: "POST", body: { name: tokenName } })
+    setBusy("")
     if (res.status === 201) {
       setFresh(res.data.token)
       setTokenName("")
@@ -167,19 +213,21 @@ export function Profile({ user, onUser, locale }) {
     } else setError(t("error.validation"))
   }
   async function revoke(id) {
+    if (busy) return
+    setBusy("revoke-" + id)
     const res = await api("/api/v1/me/tokens/" + id, { method: "DELETE" })
+    setBusy("")
     if (res.status === 204) setTokens((list) => list.filter((item) => item.id !== id))
   }
   return (
     <main class="page">
       <h1>{t("profile.title")}</h1>
-      <p class="lede">{t("profile.lead")}</p>
       <form onSubmit={saveProfile}>
         <div class="grid2">
           <label class="field"><span>{t("profile.displayName")}</span><input value={name} onInput={(e) => setName(e.currentTarget.value)} /></label>
           <label class="field"><span>{t("profile.email")}</span><input type="email" value={email} onInput={(e) => setEmail(e.currentTarget.value)} /></label>
         </div>
-        <button class="primary" type="submit">{t("common.save")}</button>
+        <button class="primary" type="submit" disabled={busy === "profile"}>{t("common.save")}</button>
       </form>
       <form class="sec" onSubmit={savePassword}>
         <h2>{t("profile.newPassword")}</h2>
@@ -188,23 +236,24 @@ export function Profile({ user, onUser, locale }) {
           <label class="field"><span>{t("profile.newPassword")}</span><input type="password" autocomplete="new-password" value={next} onInput={(e) => setNext(e.currentTarget.value)} /></label>
         </div>
         <label class="field"><span>{t("profile.again")}</span><input type="password" autocomplete="new-password" value={again} onInput={(e) => setAgain(e.currentTarget.value)} /></label>
-        <button class="ghost" type="submit">{t("common.save")}</button>
+        <button class="ghost" type="submit" disabled={busy === "password"}>{t("common.save")}</button>
       </form>
       {message && <p class="note">{message}</p>}
       {error && <p class="error">{error}</p>}
       <section class="sec">
         <h2>{t("profile.tokens")}</h2>
+        <p class="note">{t("profile.lead")}</p>
         {tokens.length === 0 && <p class="note">{t("profile.tokenEmpty")}</p>}
         {tokens.map((token) => (
           <div class="cardish row-actions" key={token.id}>
             <div><b>{token.name}</b><br /><small>{token.prefix}…</small></div>
-            <button type="button" class="ghost" onClick={() => revoke(token.id)}>{t("profile.tokenRevoke")}</button>
+            <button type="button" class="ghost" disabled={busy === "revoke-" + token.id} onClick={() => revoke(token.id)}>{t("profile.tokenRevoke")}</button>
           </div>
         ))}
         {fresh && <p class="token-once">{t("profile.tokenOnce")}<br />{fresh}</p>}
         <form onSubmit={createToken}>
           <label class="field"><span>{t("profile.tokenName")}</span><input value={tokenName} onInput={(e) => setTokenName(e.currentTarget.value)} /></label>
-          <button class="ghost" type="submit">{t("profile.tokenCreate")}</button>
+          <button class="ghost" type="submit" disabled={busy === "token"}>{t("profile.tokenCreate")}</button>
         </form>
       </section>
     </main>
@@ -216,23 +265,63 @@ export function People({ locale }) {
   const [form, setForm] = useState({ username: "", display_name: "", password: "", is_admin: false })
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
+  const [busy, setBusy] = useState("")
   function load() {
     api("/api/v1/users").then((res) => { if (res.status === 200) setUsers(res.data.users || []) })
   }
   useEffect(load, [locale])
+  const founding = users.reduce((min, person) => Math.min(min, person.id), users[0]?.id ?? 0)
   async function create(e) {
     e.preventDefault()
+    if (busy) return
+    setBusy("create")
     setError("")
     const res = await api("/api/v1/users", { method: "POST", body: form })
-    if (res.status === 201) { setMessage(t("users.created")); setForm({ username: "", display_name: "", password: "", is_admin: false }); load() }
-    else setError(t("error.validation"))
+    setBusy("")
+    if (res.status === 201) {
+      setMessage(t("users.created"))
+      notify(t("users.created"))
+      setForm({ username: "", display_name: "", password: "", is_admin: false })
+      load()
+    } else setError(t("error.validation"))
+  }
+  async function patch(person, key, body) {
+    if (busy) return
+    setBusy(person.id + ":" + key)
+    const res = await api("/api/v1/users/" + person.id, { method: "PATCH", body })
+    setBusy("")
+    if (res.status === 200) load()
+  }
+  async function remove(person) {
+    if (busy) return
+    if (!window.confirm(t("users.removeConfirm"))) return
+    setBusy(person.id + ":remove")
+    const res = await api("/api/v1/users/" + person.id, { method: "DELETE" })
+    setBusy("")
+    if (res.status === 204) load()
   }
   return (
     <main class="page">
       <h1>{t("users.title")}</h1>
-      {users.map((person) => (
-        <div class="cardish" key={person.id}><b>{person.display_name}</b> <span class="note">@{person.username}{person.is_admin ? " · " + t("users.admin") : ""}{person.disabled ? " · " + t("users.disabled") : ""}</span></div>
-      ))}
+      {users.map((person) => {
+        const locked = person.id === founding
+        return (
+          <div class="cardish" key={person.id}>
+            <div class="row-actions">
+              <div><b>{person.display_name}</b> <span class="note">@{person.username}{person.is_admin ? " · " + t("users.admin") : ""}{person.disabled ? " · " + t("users.disabled") : ""}</span></div>
+            </div>
+            <div class="dialog-actions">
+              {person.is_admin
+                ? <button type="button" class="ghost" disabled={locked || busy === person.id + ":admin"} onClick={() => patch(person, "admin", { is_admin: false })}>{t("users.demote")}</button>
+                : <button type="button" class="ghost" disabled={busy === person.id + ":admin"} onClick={() => patch(person, "admin", { is_admin: true })}>{t("users.promote")}</button>}
+              {person.disabled
+                ? <button type="button" class="ghost" disabled={busy === person.id + ":disabled"} onClick={() => patch(person, "disabled", { disabled: false })}>{t("users.enable")}</button>
+                : <button type="button" class="ghost" disabled={locked || busy === person.id + ":disabled"} onClick={() => patch(person, "disabled", { disabled: true })}>{t("users.disable")}</button>}
+              <button type="button" class="ghost" disabled={locked || busy === person.id + ":remove"} onClick={() => remove(person)}>{t("users.remove")}</button>
+            </div>
+          </div>
+        )
+      })}
       <form class="sec" onSubmit={create}>
         <h2>{t("users.create")}</h2>
         <label class="field"><span>{t("users.username")}</span><input value={form.username} onInput={(e) => setForm({ ...form, username: e.currentTarget.value })} /></label>
@@ -241,7 +330,7 @@ export function People({ locale }) {
         <label class="check"><input type="checkbox" checked={form.is_admin} onChange={(e) => setForm({ ...form, is_admin: e.currentTarget.checked })} /> {t("users.admin")}</label>
         {message && <p class="note">{message}</p>}
         {error && <p class="error">{error}</p>}
-        <button class="primary" type="submit">{t("users.create")}</button>
+        <button class="primary" type="submit" disabled={busy === "create"}>{t("users.create")}</button>
       </form>
     </main>
   )

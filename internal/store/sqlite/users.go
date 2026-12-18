@@ -126,6 +126,15 @@ func (db *DB) UpdateUser(ctx context.Context, id int64, patch store.UserPatch) (
 		if patch.Disabled != nil {
 			disabled = *patch.Disabled
 		}
+		founding, err := foundingID(ctx, tx)
+		if err != nil {
+			return err
+		}
+		demote := patch.IsAdmin != nil && !*patch.IsAdmin
+		disable := patch.Disabled != nil && *patch.Disabled
+		if id == founding && (demote || disable) {
+			return store.ErrFirstAdmin
+		}
 		if current.IsAdmin && !current.Disabled && (!isAdmin || disabled) {
 			var others int
 			if err := tx.QueryRowContext(ctx, `
@@ -183,6 +192,88 @@ func (db *DB) UpdateUser(ctx context.Context, id int64, patch store.UserPatch) (
 		return err
 	})
 	return out, err
+}
+
+func (db *DB) DeleteUser(ctx context.Context, actor store.Actor, id int64) error {
+	return db.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := scanUserErr(tx.QueryRowContext(ctx, userSelect+` WHERE id = ?`, id), false); err != nil {
+			return err
+		}
+		founding, err := foundingID(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if id == founding {
+			return store.ErrFirstAdmin
+		}
+		var admins int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT count(*) FROM users
+			WHERE is_admin = 1 AND disabled = 0 AND id <> ?`, id).Scan(&admins); err != nil {
+			return err
+		}
+		var selfAdmin, selfDisabled int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT is_admin, disabled FROM users WHERE id = ?`, id).Scan(&selfAdmin, &selfDisabled); err != nil {
+			return err
+		}
+		if selfAdmin == 1 && selfDisabled == 0 && admins == 0 {
+			return store.ErrLastAdmin
+		}
+		var sole int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT count(*) FROM board_members mine
+			WHERE mine.user_id = ? AND mine.role = 'owner'
+			AND (
+				SELECT count(*) FROM board_members other
+				WHERE other.board_id = mine.board_id AND other.role = 'owner' AND other.user_id <> mine.user_id
+			) = 0`, id).Scan(&sole); err != nil {
+			return err
+		}
+		if sole > 0 {
+			return store.ErrLastOwner
+		}
+		keeper := actor.UserID
+		if keeper == 0 || keeper == id {
+			var other sql.NullInt64
+			if err := tx.QueryRowContext(ctx, `SELECT MIN(id) FROM users WHERE id <> ?`, id).Scan(&other); err != nil {
+				return err
+			}
+			if !other.Valid {
+				return store.ErrLastAdmin
+			}
+			keeper = other.Int64
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE cards SET created_by = ? WHERE created_by = ?`, keeper, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE audit SET user_id = ? WHERE user_id = ?`, keeper, id); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return store.ErrNotFound
+		}
+		return nil
+	})
+}
+
+func foundingID(ctx context.Context, tx *sql.Tx) (int64, error) {
+	var id sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT MIN(id) FROM users`).Scan(&id); err != nil {
+		return 0, err
+	}
+	if !id.Valid {
+		return 0, nil
+	}
+	return id.Int64, nil
 }
 
 func (db *DB) ReplacePassword(ctx context.Context, userID int64, hash, keepSessionHash string) error {

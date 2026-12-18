@@ -38,7 +38,7 @@ func (db *DB) CreateBoard(ctx context.Context, actor store.Actor, title string) 
 
 func (db *DB) ListBoards(ctx context.Context, userID int64) ([]store.Board, error) {
 	rows, err := db.sql.QueryContext(ctx, `
-		SELECT b.id, b.title, b.version, m.role
+		SELECT b.id, b.title, b.version, b.archived, m.role
 		FROM boards b
 		JOIN board_members m ON m.board_id = b.id AND m.user_id = ?
 		ORDER BY b.id`, userID)
@@ -49,9 +49,11 @@ func (db *DB) ListBoards(ctx context.Context, userID int64) ([]store.Board, erro
 	out := []store.Board{}
 	for rows.Next() {
 		var b store.Board
-		if err := rows.Scan(&b.ID, &b.Title, &b.Version, &b.Role); err != nil {
+		var archived int
+		if err := rows.Scan(&b.ID, &b.Title, &b.Version, &archived, &b.Role); err != nil {
 			return nil, err
 		}
+		b.Archived = archived == 1
 		out = append(out, b)
 	}
 	return out, rows.Err()
@@ -80,11 +82,13 @@ func (db *DB) Members(ctx context.Context, boardID, userID int64) ([]store.Membe
 
 func (db *DB) LoadBoard(ctx context.Context, boardID, userID int64) (store.BoardView, error) {
 	var view store.BoardView
+	var archived int
 	err := db.sql.QueryRowContext(ctx, `
-		SELECT b.id, b.title, b.version, m.role
+		SELECT b.id, b.title, b.version, b.archived, m.role
 		FROM boards b
 		JOIN board_members m ON m.board_id = b.id AND m.user_id = ?
-		WHERE b.id = ?`, userID, boardID).Scan(&view.ID, &view.Title, &view.Version, &view.Role)
+		WHERE b.id = ?`, userID, boardID).Scan(&view.ID, &view.Title, &view.Version, &archived, &view.Role)
+	view.Archived = archived == 1
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.BoardView{}, store.ErrNotFound
 	}
@@ -96,6 +100,10 @@ func (db *DB) LoadBoard(ctx context.Context, boardID, userID int64) (store.Board
 		return store.BoardView{}, err
 	}
 	view.Columns, err = loadColumns(ctx, db.sql, boardID)
+	if err != nil {
+		return store.BoardView{}, err
+	}
+	view.ArchivedCards, err = loadArchivedCards(ctx, db.sql, boardID)
 	if err != nil {
 		return store.BoardView{}, err
 	}
@@ -579,7 +587,7 @@ func loadColumns(ctx context.Context, q queryer, boardID int64) ([]store.Column,
 	}
 	cards, err := q.QueryContext(ctx, `
 		SELECT id, board_id, list_id, title, body_md, done, due_on, position, version, created_by, created_at, updated_at
-		FROM cards WHERE board_id = ? ORDER BY position, id`, boardID)
+		FROM cards WHERE board_id = ? AND archived = 0 ORDER BY position, id`, boardID)
 	if err != nil {
 		return nil, err
 	}
@@ -872,4 +880,182 @@ func moveCardsToEnd(ctx context.Context, tx *sql.Tx, fromID, toID int64) error {
 		last = key
 	}
 	return nil
+}
+
+func (db *DB) ArchiveCard(ctx context.Context, actor store.Actor, cardID int64, archived bool) (store.Card, int64, error) {
+	if err := refuseToken(actor); err != nil {
+		return store.Card{}, 0, err
+	}
+	var out store.Card
+	var version int64
+	err := db.tx(ctx, func(tx *sql.Tx) error {
+		card, err := loadCardRow(ctx, tx, cardID)
+		if err != nil {
+			return err
+		}
+		if err := allowBoardAction(ctx, tx, actor, card.BoardID, false); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE cards SET archived = ?, updated_at = ? WHERE id = ?`,
+			boolInt(archived), formatTime(time.Now()), cardID); err != nil {
+			return err
+		}
+		version, err = bumpBoard(ctx, tx, card.BoardID)
+		if err != nil {
+			return err
+		}
+		if err := writeAudit(ctx, tx, actor, "archive_card", &card.ID); err != nil {
+			return err
+		}
+		out = card
+		return nil
+	})
+	return out, version, err
+}
+
+func (db *DB) DeleteCard(ctx context.Context, actor store.Actor, cardID int64) (int64, int64, error) {
+	if err := refuseToken(actor); err != nil {
+		return 0, 0, err
+	}
+	var boardID, version int64
+	err := db.tx(ctx, func(tx *sql.Tx) error {
+		card, err := loadCardRow(ctx, tx, cardID)
+		if err != nil {
+			return err
+		}
+		if err := allowBoardAction(ctx, tx, actor, card.BoardID, true); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM cards WHERE id = ?`, cardID); err != nil {
+			return err
+		}
+		version, err = bumpBoard(ctx, tx, card.BoardID)
+		if err != nil {
+			return err
+		}
+		if err := writeAudit(ctx, tx, actor, "delete_card", &card.ID); err != nil {
+			return err
+		}
+		boardID = card.BoardID
+		return nil
+	})
+	return boardID, version, err
+}
+
+func (db *DB) ArchiveBoard(ctx context.Context, actor store.Actor, boardID int64, archived bool) (int64, error) {
+	if err := refuseToken(actor); err != nil {
+		return 0, err
+	}
+	var version int64
+	err := db.tx(ctx, func(tx *sql.Tx) error {
+		if err := allowBoardAction(ctx, tx, actor, boardID, true); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE boards SET archived = ? WHERE id = ?`, boolInt(archived), boardID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return store.ErrNotFound
+		}
+		version, err = bumpBoard(ctx, tx, boardID)
+		if err != nil {
+			return err
+		}
+		return writeAudit(ctx, tx, actor, "archive_board", nil)
+	})
+	return version, err
+}
+
+func (db *DB) DeleteBoard(ctx context.Context, actor store.Actor, boardID int64) error {
+	if err := refuseToken(actor); err != nil {
+		return err
+	}
+	return db.tx(ctx, func(tx *sql.Tx) error {
+		if err := allowBoardAction(ctx, tx, actor, boardID, true); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM boards WHERE id = ?`, boardID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return store.ErrNotFound
+		}
+		return nil
+	})
+}
+
+func refuseToken(actor store.Actor) error {
+	if actor.TokenPrefix != "" {
+		return store.ErrForbidden
+	}
+	return nil
+}
+
+// allowBoardAction permits the instance admin, a board owner, and, when ownersOnly
+// is false, an editor. Anyone else who is not a member gets ErrNotFound.
+func allowBoardAction(ctx context.Context, tx *sql.Tx, actor store.Actor, boardID int64, ownersOnly bool) error {
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM boards WHERE id = ?`, boardID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return store.ErrNotFound
+	}
+	if actor.IsAdmin {
+		return nil
+	}
+	var role string
+	err := tx.QueryRowContext(ctx, `
+		SELECT role FROM board_members WHERE board_id = ? AND user_id = ?`, boardID, actor.UserID).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if role == "owner" || (!ownersOnly && role == "editor") {
+		return nil
+	}
+	return store.ErrForbidden
+}
+
+func loadCardRow(ctx context.Context, tx *sql.Tx, cardID int64) (store.Card, error) {
+	row := tx.QueryRowContext(ctx, `
+		SELECT id, board_id, list_id, title, body_md, done, due_on, position, version, created_by, created_at, updated_at
+		FROM cards WHERE id = ?`, cardID)
+	card, err := scanCard(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.Card{}, store.ErrNotFound
+	}
+	return card, err
+}
+
+func loadArchivedCards(ctx context.Context, q queryer, boardID int64) ([]store.Card, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT id, board_id, list_id, title, body_md, done, due_on, position, version, created_by, created_at, updated_at
+		FROM cards WHERE board_id = ? AND archived = 1 ORDER BY updated_at, id`, boardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.Card{}
+	for rows.Next() {
+		card, err := scanCard(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, card)
+	}
+	return out, rows.Err()
 }

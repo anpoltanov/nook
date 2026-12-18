@@ -1,8 +1,9 @@
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { api } from "./api.js"
 import { applyTheme, loadLocale, t, watchTheme } from "./i18n.js"
 import { BoardPage } from "./board.jsx"
 import { BoardList, Login, People, Profile, Settings, Setup } from "./pages.jsx"
+import { Spinner, Toaster, useDismiss } from "./ui.jsx"
 
 function normalize(path) {
   if (path.length > 1 && path.endsWith("/")) return path.replace(/\/+$/, "")
@@ -45,7 +46,7 @@ export function App() {
   useEffect(() => {
     let stop = false
     ;(async () => {
-      const me = await api("/api/v1/me")
+      const me = await api("/api/v1/me", { quiet: true })
       if (me.status === 200) {
         await loadLocale(me.data.locale || "en")
         applyTheme(me.data.theme || "auto")
@@ -55,7 +56,7 @@ export function App() {
         }
       } else {
         await loadLocale("en")
-        const setup = await api("/api/v1/setup")
+        const setup = await api("/api/v1/setup", { quiet: true })
         if (!stop) setSetupNeeded(!!setup.data?.needed)
       }
       if (!stop) setReady(true)
@@ -77,7 +78,7 @@ export function App() {
     if (me.status === 200) await refreshUser(me.data)
   }
 
-  if (!ready) return <main><p class="note">{t("common.loading")}</p></main>
+  if (!ready) return <><main><Spinner /></main><Toaster /></>
 
   if (!user) {
     const next = destination(route)
@@ -99,24 +100,29 @@ export function App() {
     <>
       <Shell user={user} route={route} go={go} onLogout={async () => {
         const res = await api("/api/v1/auth/logout", { method: "POST", body: {} })
-        if (res.status !== 204) return
+        if (res.status !== 204) return false
         setUser(null)
         go("/login")
+        return true
       }} />
       {page}
+      <Toaster />
     </>
   )
 }
 
 function Shell({ user, route, go, onLogout }) {
   const [open, setOpen] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const menuRef = useRef(null)
+  useDismiss(open, menuRef, () => setOpen(false))
   const onBoard = /^\/boards\/\d+$/.test(route)
   return (
     <header class="top">
       <button type="button" class="mark" onClick={() => go("/")}>nook</button>
       {onBoard ? <button type="button" class="ghost" onClick={() => go("/")}>{t("board.back")}</button> : <span class="board-name">{titleFor(route)}</span>}
       <span class="spacer" />
-      <div class="menu-wrap">
+      <div class="menu-wrap" ref={menuRef}>
         <button type="button" class="av" style={{ background: "#3c4f8a" }} aria-expanded={open} aria-label={t("nav.menu")} onClick={() => setOpen((v) => !v)}>
           {(user.display_name || user.username || "?").trim().slice(0, 1).toUpperCase()}
         </button>
@@ -125,7 +131,13 @@ function Shell({ user, route, go, onLogout }) {
             <button type="button" onClick={() => { setOpen(false); go("/profile") }}>{t("nav.profile")}</button>
             <button type="button" onClick={() => { setOpen(false); go("/settings") }}>{t("nav.settings")}</button>
             {user.is_admin && <button type="button" onClick={() => { setOpen(false); go("/people") }}>{t("nav.people")}</button>}
-            <button type="button" onClick={() => { setOpen(false); onLogout() }}>{t("logout")}</button>
+            <button type="button" disabled={leaving} onClick={async () => {
+              if (leaving) return
+              setLeaving(true)
+              const ok = await onLogout()
+              if (!ok) setLeaving(false)
+              setOpen(false)
+            }}>{t("logout")}</button>
           </div>
         )}
       </div>

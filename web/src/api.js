@@ -18,7 +18,11 @@ export async function api(path, options = {}) {
   if (res.status === 401 && path !== "/api/v1/me" && path !== "/api/v1/auth/login" && !path.startsWith("/api/v1/setup")) {
     window.dispatchEvent(new Event("nook:unauthorized"))
   }
-  if (res.status === 204) return { status: res.status, data: null }
+  if (res.status === 204) {
+    const result = { status: res.status, data: null }
+    report(path, options, result)
+    return result
+  }
   const text = await res.text()
   let data = null
   if (text) {
@@ -28,5 +32,14 @@ export async function api(path, options = {}) {
       data = { error: "internal" }
     }
   }
-  return { status: res.status, data }
+  const result = { status: res.status, data }
+  report(path, options, result)
+  return result
+}
+
+function report(path, options, result) {
+  if (options.quiet || result.status < 400) return
+  window.dispatchEvent(new CustomEvent("nook:error", {
+    detail: { status: result.status, error: result.data?.error || "", field: result.data?.field || "", path },
+  }))
 }

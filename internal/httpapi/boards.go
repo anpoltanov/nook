@@ -24,7 +24,7 @@ func (s *server) listBoards(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]boardJSON, 0, len(boards))
 	for _, b := range boards {
-		out = append(out, boardJSON{ID: b.ID, Title: b.Title, Version: b.Version, Role: b.Role})
+		out = append(out, boardJSON{ID: b.ID, Title: b.Title, Version: b.Version, Role: b.Role, Archived: b.Archived})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"boards": out})
 }
@@ -421,6 +421,84 @@ func (s *server) moveCard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cardJSON(card, s.mentionNames(r, card.BoardID, p.User.ID)))
 }
 
+func (s *server) archiveBoard(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.authenticate(w, r, true)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var body struct {
+		Archived bool `json:"archived"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	version, err := s.st.ArchiveBoard(r.Context(), actorOf(p), id, body.Archived)
+	if s.writeStoreErr(w, r, err) {
+		return
+	}
+	s.publishBoard(id, version)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) deleteBoard(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.authenticate(w, r, true)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if s.writeStoreErr(w, r, s.st.DeleteBoard(r.Context(), actorOf(p), id)) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) archiveCard(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.authenticate(w, r, true)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var body struct {
+		Archived bool `json:"archived"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	card, version, err := s.st.ArchiveCard(r.Context(), actorOf(p), id, body.Archived)
+	if s.writeStoreErr(w, r, err) {
+		return
+	}
+	s.hub.Publish(live.Event{Version: version, Type: "card.updated", BoardID: card.BoardID, ListID: card.ListID, CardID: card.ID})
+	writeJSON(w, http.StatusOK, cardJSON(card, s.mentionNames(r, card.BoardID, p.User.ID)))
+}
+
+func (s *server) deleteCard(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.authenticate(w, r, true)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	boardID, version, err := s.st.DeleteCard(r.Context(), actorOf(p), id)
+	if s.writeStoreErr(w, r, err) {
+		return
+	}
+	s.hub.Publish(live.Event{Version: version, Type: "card.updated", BoardID: boardID, CardID: id})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *server) previewMarkdown(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.authenticate(w, r, true)
 	if !ok {
@@ -469,7 +547,7 @@ func (s *server) publishBoard(boardID, version int64) {
 }
 
 func actorOf(p principal) store.Actor {
-	return store.Actor{UserID: p.User.ID, TokenPrefix: p.TokenPrefix}
+	return store.Actor{UserID: p.User.ID, TokenPrefix: p.TokenPrefix, IsAdmin: p.User.IsAdmin}
 }
 
 func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
@@ -515,10 +593,11 @@ func cleanRole(raw string) (string, bool) {
 }
 
 type boardJSON struct {
-	ID      int64  `json:"id"`
-	Title   string `json:"title"`
-	Version int64  `json:"version"`
-	Role    string `json:"role,omitempty"`
+	ID       int64  `json:"id"`
+	Title    string `json:"title"`
+	Version  int64  `json:"version"`
+	Role     string `json:"role,omitempty"`
+	Archived bool   `json:"archived"`
 }
 
 type memberJSONBody struct {
@@ -565,12 +644,14 @@ func cardJSON(c store.Card, names map[string]string) cardBody {
 }
 
 type boardViewBody struct {
-	ID      int64            `json:"id"`
-	Title   string           `json:"title"`
-	Version int64            `json:"version"`
-	Role    string           `json:"role"`
-	Members []memberJSONBody `json:"members"`
-	Lists   []columnBody     `json:"lists"`
+	ID            int64            `json:"id"`
+	Title         string           `json:"title"`
+	Version       int64            `json:"version"`
+	Role          string           `json:"role"`
+	Archived      bool             `json:"archived"`
+	Members       []memberJSONBody `json:"members"`
+	Lists         []columnBody     `json:"lists"`
+	ArchivedCards []cardBody       `json:"archived_cards"`
 }
 
 func boardViewJSON(view store.BoardView) boardViewBody {
@@ -588,8 +669,12 @@ func boardViewJSON(view store.BoardView) boardViewBody {
 		}
 		lists = append(lists, columnBody{ID: col.ID, Title: col.Title, Position: col.Position, Cards: cards})
 	}
+	archived := make([]cardBody, 0, len(view.ArchivedCards))
+	for _, card := range view.ArchivedCards {
+		archived = append(archived, cardJSON(card, names))
+	}
 	return boardViewBody{
-		ID: view.ID, Title: view.Title, Version: view.Version, Role: view.Role,
-		Members: members, Lists: lists,
+		ID: view.ID, Title: view.Title, Version: view.Version, Role: view.Role, Archived: view.Archived,
+		Members: members, Lists: lists, ArchivedCards: archived,
 	}
 }

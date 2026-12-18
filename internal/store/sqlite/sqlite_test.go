@@ -110,7 +110,7 @@ func assertMigrations(t *testing.T, ctx context.Context, db *DB) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"init", "users", "boards"}
+	want := []string{"init", "users", "boards", "archive"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("schema_migrations %v", names)
 	}
