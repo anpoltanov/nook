@@ -156,6 +156,20 @@ html[data-theme="dark"] .done-mark { color: #c6edd6; background: color-mix(in sr
   border-radius: 999px; padding: 0 6px; color: #fff; background: var(--over);
 }
 html[data-theme="dark"] .flag { color: #2a1210; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; min-width: 0; max-width: 100%; }
+.pill {
+  display: inline-block; max-width: 100%; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 0; border-radius: 8px; padding: 1px 7px;
+  font-size: 11.5px; font-weight: 600; line-height: 1.45;
+  color: #1c1e27; background: var(--line);
+}
+button.pill { cursor: pointer; }
+button.pill[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px #1c1e27; }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatch { width: 22px; height: 22px; border: 0; border-radius: 6px; padding: 0; }
+.swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #1c1e27; }
+.tag-row { display: grid; gap: 8px; margin-top: 8px; }
 .card footer { display: flex; align-items: center; gap: 8px; margin-top: 9px; min-height: 18px; }
 .due { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .due.over { color: var(--over); font-weight: 600; }
