@@ -264,8 +264,67 @@ func loadChecklist(ctx context.Context, tx *sql.Tx, checklistID int64) (store.Ch
 	if err != nil {
 		return store.Checklist{}, 0, err
 	}
-	list.Items = []store.ChecklistItem{}
+	list.Items, err = itemsForChecklist(ctx, tx, checklistID)
+	if err != nil {
+		return store.Checklist{}, 0, err
+	}
 	return list, boardID, nil
+}
+
+func itemsForChecklist(ctx context.Context, q queryer, checklistID int64) ([]store.ChecklistItem, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT id, title, done, position
+		FROM checklist_items
+		WHERE checklist_id = ?
+		ORDER BY position, id`, checklistID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []store.ChecklistItem{}
+	for rows.Next() {
+		var item store.ChecklistItem
+		var done int
+		if err := rows.Scan(&item.ID, &item.Title, &done, &item.Position); err != nil {
+			return nil, err
+		}
+		item.Done = done == 1
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func checklistsForCard(ctx context.Context, q queryer, cardID int64) ([]store.Checklist, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT id, card_id, title, position
+		FROM checklists
+		WHERE card_id = ?
+		ORDER BY position, id`, cardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var lists []store.Checklist
+	for rows.Next() {
+		var list store.Checklist
+		if err := rows.Scan(&list.ID, &list.CardID, &list.Title, &list.Position); err != nil {
+			return nil, err
+		}
+		lists = append(lists, list)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range lists {
+		lists[i].Items, err = itemsForChecklist(ctx, q, lists[i].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return listsOrEmpty(lists), nil
 }
 
 func loadChecklistItem(ctx context.Context, tx *sql.Tx, itemID int64) (store.ChecklistItem, int64, int64, error) {

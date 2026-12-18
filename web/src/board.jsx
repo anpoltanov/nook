@@ -666,7 +666,7 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
       {lists.map((list) => (
         <div class="check-list" key={list.id}>
           {canEdit
-            ? <input class="rename-input" defaultValue={list.title} aria-label={t("checklist.name")} disabled={busy === "rename-" + list.id} onBlur={(e) => rename(list, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur() } }} />
+            ? <input class="rename-input" defaultValue={list.title} aria-label={t("checklist.name")} disabled={busy === "rename-" + list.id} onBlur={(e) => rename(list, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur() } }} />
             : <h3>{list.title}</h3>}
           {(list.items || []).map((item) => (
             <div class="check-item" key={item.id}>
@@ -678,23 +678,23 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
             </div>
           ))}
           {canEdit && (
-            <form onSubmit={(e) => addItem(list, e)}>
+            <div class="check-add">
               <label class="field"><span>{t("checklist.item")}</span>
-                <input value={itemTitle[list.id] || ""} aria-label={t("checklist.addItem")} onInput={(e) => setItemTitle({ ...itemTitle, [list.id]: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addItem(list, e) } }} />
+                <input value={itemTitle[list.id] || ""} aria-label={t("checklist.addItem")} onInput={(e) => setItemTitle({ ...itemTitle, [list.id]: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addItem(list, e) } }} />
               </label>
-              <button type="submit" class="ghost" disabled={busy === "item-" + list.id}>{t("checklist.addItem")}</button>
-            </form>
+              <button type="button" class="ghost" disabled={busy === "item-" + list.id} onClick={(e) => addItem(list, e)}>{t("checklist.addItem")}</button>
+            </div>
           )}
           {canEdit && <button type="button" class="ghost" disabled={busy === "delete-" + list.id} onClick={() => removeList(list)}>{t("checklist.delete")}</button>}
         </div>
       ))}
       {canEdit && (
-        <form onSubmit={addList}>
+        <div class="check-add">
           <label class="field"><span>{t("checklist.name")}</span>
-            <input value={title} aria-label={t("checklist.name")} onInput={(e) => setTitle(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addList(e) } }} />
+            <input value={title} aria-label={t("checklist.name")} onInput={(e) => setTitle(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addList(e) } }} />
           </label>
-          <button class="ghost" type="submit" disabled={busy === "list"}>{t("checklist.add")}</button>
-        </form>
+          <button type="button" class="ghost" disabled={busy === "list"} onClick={(e) => addList(e)}>{t("checklist.add")}</button>
+        </div>
       )}
     </section>
   )

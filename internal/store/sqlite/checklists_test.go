@@ -91,6 +91,25 @@ func TestChecklists(t *testing.T) {
 	if err != nil || edited.Title != "Cable" || !edited.Done {
 		t.Fatalf("token edit %+v %v", edited, err)
 	}
+	again, _, err := db.UpdateChecklist(ctx, editorActor, pack.ID, "Packed")
+	if err != nil || again.Title != "Packed" || len(again.Items) != 2 || again.Items[1].Title != "Cable" {
+		t.Fatalf("rename keeps items %+v %v", again, err)
+	}
+	saved, _, err := db.UpdateCard(ctx, editorActor, card.ID, store.CardPatch{Title: strPtr("Lantern"), Version: card.Version})
+	if err != nil || saved.Title != "Lantern" || len(saved.Checklists) != 2 || len(saved.Checklists[0].Items) != 2 {
+		t.Fatalf("card save keeps lists %+v %v", saved.Checklists, err)
+	}
+	moved, _, err := db.MoveCard(ctx, editorActor, card.ID, column.ID, nil, saved.Version)
+	if err != nil || len(moved.Checklists) != 2 {
+		t.Fatalf("move keeps lists %+v %v", moved.Checklists, err)
+	}
+	archived, _, err := db.ArchiveCard(ctx, ownerActor, card.ID, true)
+	if err != nil || len(archived.Checklists) != 2 {
+		t.Fatalf("archive keeps lists %+v %v", archived.Checklists, err)
+	}
+	if _, _, err := db.ArchiveCard(ctx, ownerActor, card.ID, false); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := db.DeleteChecklistItem(ctx, tokenActor, cord.ID); !errors.Is(err, store.ErrForbidden) {
 		t.Fatalf("token delete item %v", err)
 	}

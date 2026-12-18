@@ -442,6 +442,7 @@ func (db *DB) CreateCard(ctx context.Context, actor store.Actor, in store.NewCar
 		if err != nil {
 			return err
 		}
+		card.Checklists = []store.Checklist{}
 		version, err = bumpBoard(ctx, tx, in.BoardID)
 		if err != nil {
 			return err
@@ -506,6 +507,10 @@ func (db *DB) UpdateCard(ctx context.Context, actor store.Actor, cardID int64, p
 		if err != nil {
 			return err
 		}
+		card.Checklists, err = checklistsForCard(ctx, tx, cardID)
+		if err != nil {
+			return err
+		}
 		version, err = bumpBoard(ctx, tx, boardID)
 		if err != nil {
 			return err
@@ -563,6 +568,10 @@ func (db *DB) MoveCard(ctx context.Context, actor store.Actor, cardID, listID in
 		}
 		card = current
 		card.Tags, err = tagsForCard(ctx, tx, cardID)
+		if err != nil {
+			return err
+		}
+		card.Checklists, err = checklistsForCard(ctx, tx, cardID)
 		if err != nil {
 			return err
 		}
@@ -950,6 +959,10 @@ func (db *DB) ArchiveCard(ctx context.Context, actor store.Actor, cardID int64, 
 			return err
 		}
 		card.Tags, err = tagsForCard(ctx, tx, card.ID)
+		if err != nil {
+			return err
+		}
+		card.Checklists, err = checklistsForCard(ctx, tx, card.ID)
 		if err != nil {
 			return err
 		}
