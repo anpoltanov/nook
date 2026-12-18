@@ -19,6 +19,8 @@ var (
 	ErrLastColumn = errors.New("last column")
 	// ErrLastOwner is a change that would leave a board with no owner.
 	ErrLastOwner = errors.New("last owner")
+	// ErrValidation is a rejected field, such as a tag color outside the palette.
+	ErrValidation = errors.New("validation")
 )
 
 // TargetRequiredError means a column still has cards and the caller did not

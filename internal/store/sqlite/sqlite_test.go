@@ -75,7 +75,7 @@ func TestOpenWALAndEmptyMigration(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	wantTables := []string{"api_tokens", "audit", "board_members", "boards", "cards", "lists", "schema_migrations", "sessions", "users"}
+	wantTables := []string{"api_tokens", "audit", "board_members", "boards", "card_tags", "cards", "lists", "schema_migrations", "sessions", "tags", "users"}
 	if !reflect.DeepEqual(tables, wantTables) {
 		t.Fatalf("tables %v", tables)
 	}
@@ -110,7 +110,7 @@ func assertMigrations(t *testing.T, ctx context.Context, db *DB) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"init", "users", "boards", "archive"}
+	want := []string{"init", "users", "boards", "archive", "tags"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("schema_migrations %v", names)
 	}

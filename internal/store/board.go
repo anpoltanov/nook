@@ -37,8 +37,40 @@ type Column struct {
 	Cards    []Card
 }
 
+// Tag is a label on one board. Color is a pastel from TagPalette.
+type Tag struct {
+	ID      int64
+	BoardID int64
+	Name    string
+	Color   string
+}
+
+// TagPalette is the only set of fills a tag may use. Each is light enough
+// that dark text stays readable, including on a dark board.
+var TagPalette = []string{
+	"#e4e1f8",
+	"#f8e3df",
+	"#d9f0e4",
+	"#f8efd2",
+	"#d9e7f8",
+	"#f6e1ef",
+	"#d7f1ee",
+	"#f4e6d2",
+}
+
+// AllowedTagColor reports whether color is one of the pastel fills.
+func AllowedTagColor(color string) bool {
+	for _, item := range TagPalette {
+		if item == color {
+			return true
+		}
+	}
+	return false
+}
+
 // Card is one card. DueOn is a calendar day, YYYY-MM-DD, or empty.
 // Done changes only through UpdateCard, never because the card moved.
+// Tags is empty when the card has none. It is never nil after a store read.
 type Card struct {
 	ID        int64
 	BoardID   int64
@@ -52,6 +84,7 @@ type Card struct {
 	CreatedBy int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	Tags      []Tag
 }
 
 // BoardView is the snapshot the board page loads.
@@ -65,6 +98,7 @@ type BoardView struct {
 	Members       []Member
 	Columns       []Column
 	ArchivedCards []Card
+	Tags          []Tag
 }
 
 // NewCard is the input for CreateCard. DueOn empty means no due date.
@@ -76,6 +110,7 @@ type NewCard struct {
 	BodyMD  string
 	Done    bool
 	DueOn   string
+	TagIDs  []int64
 }
 
 // CardPatch is an explicit edit. Version is the version the caller read.
@@ -87,4 +122,7 @@ type CardPatch struct {
 	DueSet  bool
 	DueOn   string
 	Version int64
+	// TagsSet replaces the card's tags with TagIDs. An empty slice clears them.
+	TagsSet bool
+	TagIDs  []int64
 }
