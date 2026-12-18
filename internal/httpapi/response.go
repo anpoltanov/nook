@@ -71,6 +71,8 @@ func (s *server) writeStoreErr(w http.ResponseWriter, r *http.Request, err error
 		writeError(w, http.StatusForbidden, "disabled")
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict")
+	case errors.Is(err, store.ErrValidation):
+		writeError(w, http.StatusBadRequest, "validation")
 	case errors.As(err, &fe):
 		writeFieldError(w, fe.Field)
 	default:

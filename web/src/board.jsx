@@ -4,6 +4,7 @@ import { dueLabel, dueState, moveCardsText, t } from "./i18n.js"
 import { Spinner } from "./ui.jsx"
 
 const COLORS = ["#3c4f8a", "#a85b45", "#2f6f55", "#6d4c7d"]
+const TAG_COLORS = ["#e4e1f8", "#f8e3df", "#d9f0e4", "#f8efd2", "#d9e7f8", "#f6e1ef", "#d7f1ee", "#f4e6d2"]
 
 export function BoardPage({ id, user, locale, go }) {
   const [board, setBoard] = useState(null)
@@ -18,6 +19,7 @@ export function BoardPage({ id, user, locale, go }) {
   const [invite, setInvite] = useState(false)
   const [adding, setAdding] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
+  const [tagsOpen, setTagsOpen] = useState(false)
   const [boardBusy, setBoardBusy] = useState("")
   const loadGen = useRef(0)
   const cancelRename = useRef(false)
@@ -179,6 +181,7 @@ export function BoardPage({ id, user, locale, go }) {
             </span>
           ))}
         </div>
+        {canEdit && <button type="button" class="ghost" onClick={() => setTagsOpen(true)}>{t("tags.title")}</button>}
         {canOwn && (
           <>
             <button type="button" class="ghost" disabled={boardBusy === "archive"} onClick={async () => {
@@ -273,6 +276,7 @@ export function BoardPage({ id, user, locale, go }) {
           boardId={Number(id)}
           canEdit={canEdit}
           canDelete={canOwn}
+          tags={board.tags || []}
           onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); load() }}
           onConflict={() => { load() }}
@@ -296,6 +300,7 @@ export function BoardPage({ id, user, locale, go }) {
           </div>
         </div>
       )}
+      {tagsOpen && <TagsDialog boardId={Number(id)} tags={board.tags || []} onClose={() => setTagsOpen(false)} onChanged={load} />}
       {invite && <Invite boardId={Number(id)} onClose={() => setInvite(false)} onSaved={() => { setInvite(false); load() }} />}
     </main>
   )
@@ -315,6 +320,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
         {card.done && <span class="done-mark" aria-hidden="true">✓</span>}
         <span>{card.title}</span>
       </h3>
+      <TagPills tags={card.tags} />
       {(card.due_on || state === "over") && (
         <footer>
           {card.due_on && <span class={"due" + (card.done ? "" : " " + (state || "later"))}>{dueLabel(card.due_on, timeZone)}</span>}
@@ -325,7 +331,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
   )
 }
 
-function CardDialog({ card, lists, boardId, canEdit, canDelete, onClose, onSaved, onConflict }) {
+function CardDialog({ card, lists, boardId, canEdit, canDelete, tags, onClose, onSaved, onConflict }) {
   const ref = useRef(null)
   const previewGen = useRef(0)
   const [title, setTitle] = useState(card.title || "")
@@ -339,6 +345,7 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, onClose, onSaved
   const [preview, setPreview] = useState(card.body_html || "")
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
+  const [tagIDs, setTagIDs] = useState((card.tags || []).map((tag) => tag.id))
 
   useEffect(() => {
     const root = ref.current
@@ -379,7 +386,7 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, onClose, onSaved
       if (card.creating) {
         const res = await api("/api/v1/boards/" + boardId + "/cards", {
           method: "POST",
-          body: { list_id: listId, title, body_md: body, done, due_on: due },
+          body: { list_id: listId, title, body_md: body, done, due_on: due, tag_ids: tagIDs },
         })
         if (res.status === 201) onSaved()
         else setError(t("error.validation"))
@@ -387,7 +394,7 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, onClose, onSaved
       }
       const res = await api("/api/v1/cards/" + card.id, {
         method: "PATCH",
-        body: { title, body_md: body, done, due_on: due || null, version },
+        body: { title, body_md: body, done, due_on: due || null, version, tag_ids: tagIDs },
       })
       if (res.status === 409) { onConflict(); onClose(); return }
       if (res.status !== 200) { setError(t("error.validation")); return }
@@ -429,6 +436,15 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, onClose, onSaved
           <input id="card-title" class="title-input" value={title} disabled={!canEdit} aria-label={t("card.title")} onInput={(e) => setTitle(e.currentTarget.value)} />
           <button type="button" class="x" aria-label={t("card.close")} onClick={onClose}>×</button>
         </div>
+        {(tags.length > 0 || (card.tags || []).length > 0) && (
+          <div class="tags" aria-label={t("card.tags")}>
+            {(canEdit ? tags : (card.tags || [])).map((tag) => canEdit ? (
+              <button type="button" class="pill" key={tag.id} style={{ background: tag.color }} aria-pressed={tagIDs.includes(tag.id)} onClick={() => setTagIDs((list) => list.includes(tag.id) ? list.filter((id) => id !== tag.id) : [...list, tag.id])}>{tag.name}</button>
+            ) : (
+              <span class="pill" key={tag.id} style={{ background: tag.color }}>{tag.name}</span>
+            ))}
+          </div>
+        )}
         <div class="moves">
           <label>{t("card.move")}<select value={listId} disabled={!canEdit} onChange={(e) => setListId(Number(e.currentTarget.value))}>{lists.map((list) => <option value={list.id} key={list.id}>{list.title}</option>)}</select></label>
           <label>{t("card.due")}<input type="date" value={due} disabled={!canEdit} onInput={(e) => setDue(e.currentTarget.value)} /></label>
@@ -505,6 +521,90 @@ function Invite({ boardId, onClose, onSaved }) {
           <button class="primary" type="submit" disabled={busy}>{t("common.save")}</button>
         </div>
       </form>
+    </div>
+  )
+}
+
+function TagPills({ tags }) {
+  if (!tags || !tags.length) return null
+  return (
+    <div class="tags">
+      {tags.map((tag) => <span class="pill" key={tag.id} style={{ background: tag.color }}>{tag.name}</span>)}
+    </div>
+  )
+}
+
+function TagsDialog({ boardId, tags, onClose, onChanged }) {
+  const [name, setName] = useState("")
+  const [color, setColor] = useState(TAG_COLORS[0])
+  const [busy, setBusy] = useState("")
+  async function create(e) {
+    e.preventDefault()
+    if (busy) return
+    setBusy("create")
+    const res = await api("/api/v1/boards/" + boardId + "/tags", { method: "POST", body: { name, color } })
+    setBusy("")
+    if (res.status === 201) { setName(""); onChanged() }
+  }
+  async function rename(tag, next) {
+    const trimmed = next.trim()
+    if (!trimmed || trimmed === tag.name || busy) return
+    setBusy("name-" + tag.id)
+    const res = await api("/api/v1/tags/" + tag.id, { method: "PATCH", body: { name: trimmed } })
+    setBusy("")
+    if (res.status === 200) onChanged()
+  }
+  async function recolor(tag, next) {
+    if (next === tag.color || busy) return
+    setBusy("color-" + tag.id)
+    const res = await api("/api/v1/tags/" + tag.id, { method: "PATCH", body: { color: next } })
+    setBusy("")
+    if (res.status === 200) onChanged()
+  }
+  async function remove(tag) {
+    if (busy || !window.confirm(t("tags.deleteConfirm"))) return
+    setBusy("delete-" + tag.id)
+    const res = await api("/api/v1/tags/" + tag.id, { method: "DELETE" })
+    setBusy("")
+    if (res.status === 204) onChanged()
+  }
+  return (
+    <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div class="panel" role="dialog" aria-modal="true" aria-labelledby="tags-title">
+        <div class="panel-h">
+          <h2 id="tags-title">{t("tags.title")}</h2>
+          <button type="button" class="x" aria-label={t("common.close")} onClick={onClose}>×</button>
+        </div>
+        {tags.length === 0 && <p class="note">{t("tags.empty")}</p>}
+        {tags.map((tag) => (
+          <div class="tag-row cardish" key={tag.id + ":" + tag.name + ":" + tag.color}>
+            <label class="field"><span>{t("tags.name")}</span>
+              <input defaultValue={tag.name} aria-label={tag.name} disabled={busy === "name-" + tag.id} onBlur={(e) => rename(tag, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur() }} />
+            </label>
+            <div class="swatches" role="group" aria-label={t("tags.color")}>
+              {TAG_COLORS.map((swatch) => (
+                <button type="button" class="swatch" key={swatch} style={{ background: swatch }} aria-label={swatch} aria-pressed={tag.color === swatch} disabled={busy === "color-" + tag.id} onClick={() => recolor(tag, swatch)} />
+              ))}
+            </div>
+            <div class="dialog-actions">
+              <span class="pill" style={{ background: tag.color }}>{tag.name}</span>
+              <button type="button" class="ghost" disabled={busy === "delete-" + tag.id} onClick={() => remove(tag)}>{t("tags.delete")}</button>
+            </div>
+          </div>
+        ))}
+        <form class="sec" onSubmit={create}>
+          <h2>{t("tags.create")}</h2>
+          <label class="field"><span>{t("tags.name")}</span><input value={name} onInput={(e) => setName(e.currentTarget.value)} /></label>
+          <div class="swatches" role="group" aria-label={t("tags.color")}>
+            {TAG_COLORS.map((swatch) => (
+              <button type="button" class="swatch" key={swatch} style={{ background: swatch }} aria-label={swatch} aria-pressed={color === swatch} onClick={() => setColor(swatch)} />
+            ))}
+          </div>
+          <div class="dialog-actions">
+            <button class="primary" type="submit" disabled={busy === "create"}>{t("tags.create")}</button>
+          </div>
+        </form>
+      </div>
     </div>
   )
 }

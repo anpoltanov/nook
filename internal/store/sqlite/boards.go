@@ -107,6 +107,22 @@ func (db *DB) LoadBoard(ctx context.Context, boardID, userID int64) (store.Board
 	if err != nil {
 		return store.BoardView{}, err
 	}
+	view.Tags, err = loadBoardTags(ctx, db.sql, boardID)
+	if err != nil {
+		return store.BoardView{}, err
+	}
+	byCard, err := loadCardTagMap(ctx, db.sql, boardID)
+	if err != nil {
+		return store.BoardView{}, err
+	}
+	for i := range view.Columns {
+		for j := range view.Columns[i].Cards {
+			view.Columns[i].Cards[j].Tags = tagsOrEmpty(byCard[view.Columns[i].Cards[j].ID])
+		}
+	}
+	for i := range view.ArchivedCards {
+		view.ArchivedCards[i].Tags = tagsOrEmpty(byCard[view.ArchivedCards[i].ID])
+	}
 	return view, nil
 }
 
@@ -414,6 +430,15 @@ func (db *DB) CreateCard(ctx context.Context, actor store.Actor, in store.NewCar
 		if card.UpdatedAt, err = parseTime(updated); err != nil {
 			return err
 		}
+		if len(in.TagIDs) > 0 {
+			if err := replaceCardTags(ctx, tx, in.BoardID, card.ID, in.TagIDs); err != nil {
+				return err
+			}
+		}
+		card.Tags, err = tagsForCard(ctx, tx, card.ID)
+		if err != nil {
+			return err
+		}
 		version, err = bumpBoard(ctx, tx, in.BoardID)
 		if err != nil {
 			return err
@@ -447,6 +472,11 @@ func (db *DB) UpdateCard(ctx context.Context, actor store.Actor, cardID int64, p
 		if patch.DueSet {
 			current.DueOn = patch.DueOn
 		}
+		if patch.TagsSet {
+			if err := replaceCardTags(ctx, tx, boardID, cardID, patch.TagIDs); err != nil {
+				return err
+			}
+		}
 		now := formatTime(time.Now())
 		res, err := tx.ExecContext(ctx, `
 			UPDATE cards
@@ -469,6 +499,10 @@ func (db *DB) UpdateCard(ctx context.Context, actor store.Actor, cardID int64, p
 			return err
 		}
 		card = current
+		card.Tags, err = tagsForCard(ctx, tx, cardID)
+		if err != nil {
+			return err
+		}
 		version, err = bumpBoard(ctx, tx, boardID)
 		if err != nil {
 			return err
@@ -525,6 +559,10 @@ func (db *DB) MoveCard(ctx context.Context, actor store.Actor, cardID, listID in
 			return err
 		}
 		card = current
+		card.Tags, err = tagsForCard(ctx, tx, cardID)
+		if err != nil {
+			return err
+		}
 		boardVersion, err = bumpBoard(ctx, tx, boardID)
 		if err != nil {
 			return err

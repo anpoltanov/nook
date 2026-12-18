@@ -158,4 +158,11 @@ type Store interface {
 	// DeleteBoard removes a board and its cards. The owner and the instance admin may do it.
 	// A token may not.
 	DeleteBoard(ctx context.Context, actor Actor, boardID int64) error
+
+	// CreateTag adds a tag on a board. Editors and owners may do it, including with a token.
+	CreateTag(ctx context.Context, actor Actor, boardID int64, name, color string) (Tag, int64, error)
+	// UpdateTag renames or recolors a tag. A token may do it.
+	UpdateTag(ctx context.Context, actor Actor, tagID int64, name, color *string) (Tag, int64, error)
+	// DeleteTag removes a tag from the board and from every card. A token may not.
+	DeleteTag(ctx context.Context, actor Actor, tagID int64) (boardID, version int64, err error)
 }

@@ -293,11 +293,12 @@ func (s *server) createCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ListID int64  `json:"list_id"`
-		Title  string `json:"title"`
-		Body   string `json:"body_md"`
-		Done   bool   `json:"done"`
-		DueOn  string `json:"due_on"`
+		ListID int64   `json:"list_id"`
+		Title  string  `json:"title"`
+		Body   string  `json:"body_md"`
+		Done   bool    `json:"done"`
+		DueOn  string  `json:"due_on"`
+		TagIDs []int64 `json:"tag_ids"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -318,6 +319,7 @@ func (s *server) createCard(w http.ResponseWriter, r *http.Request) {
 	}
 	card, version, err := s.st.CreateCard(r.Context(), actorOf(p), store.NewCard{
 		BoardID: boardID, ListID: body.ListID, Title: title, BodyMD: body.Body, Done: body.Done, DueOn: due,
+		TagIDs: body.TagIDs,
 	})
 	if s.writeStoreErr(w, r, err) {
 		return
@@ -342,6 +344,7 @@ func (s *server) updateCard(w http.ResponseWriter, r *http.Request) {
 		Done    *bool           `json:"done"`
 		DueOn   json.RawMessage `json:"due_on"`
 		Version *int64          `json:"version"`
+		TagIDs  *[]int64        `json:"tag_ids"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -351,6 +354,10 @@ func (s *server) updateCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	patch := store.CardPatch{Version: *body.Version, Done: body.Done}
+	if body.TagIDs != nil {
+		patch.TagsSet = true
+		patch.TagIDs = *body.TagIDs
+	}
 	if body.Title != nil {
 		title, ok := cleanText(*body.Title, 200)
 		if !ok {
@@ -623,16 +630,31 @@ func columnJSON(c store.Column) columnBody {
 }
 
 type cardBody struct {
-	ID        int64  `json:"id"`
-	ListID    int64  `json:"list_id"`
-	Title     string `json:"title"`
-	BodyMD    string `json:"body_md"`
-	BodyHTML  string `json:"body_html"`
-	Done      bool   `json:"done"`
-	DueOn     string `json:"due_on"`
-	Position  string `json:"position"`
-	Version   int64  `json:"version"`
-	CreatedBy int64  `json:"created_by"`
+	ID        int64     `json:"id"`
+	ListID    int64     `json:"list_id"`
+	Title     string    `json:"title"`
+	BodyMD    string    `json:"body_md"`
+	BodyHTML  string    `json:"body_html"`
+	Done      bool      `json:"done"`
+	DueOn     string    `json:"due_on"`
+	Position  string    `json:"position"`
+	Version   int64     `json:"version"`
+	CreatedBy int64     `json:"created_by"`
+	Tags      []tagBody `json:"tags"`
+}
+
+type tagBody struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+func tagJSONList(tags []store.Tag) []tagBody {
+	out := make([]tagBody, 0, len(tags))
+	for _, tag := range tags {
+		out = append(out, tagBody{ID: tag.ID, Name: tag.Name, Color: tag.Color})
+	}
+	return out
 }
 
 func cardJSON(c store.Card, names map[string]string) cardBody {
@@ -640,6 +662,7 @@ func cardJSON(c store.Card, names map[string]string) cardBody {
 		ID: c.ID, ListID: c.ListID, Title: c.Title, BodyMD: c.BodyMD,
 		BodyHTML: markdown.Render(c.BodyMD, names), Done: c.Done, DueOn: c.DueOn,
 		Position: c.Position, Version: c.Version, CreatedBy: c.CreatedBy,
+		Tags: tagJSONList(c.Tags),
 	}
 }
 
@@ -652,6 +675,7 @@ type boardViewBody struct {
 	Members       []memberJSONBody `json:"members"`
 	Lists         []columnBody     `json:"lists"`
 	ArchivedCards []cardBody       `json:"archived_cards"`
+	Tags          []tagBody        `json:"tags"`
 }
 
 func boardViewJSON(view store.BoardView) boardViewBody {
@@ -675,6 +699,6 @@ func boardViewJSON(view store.BoardView) boardViewBody {
 	}
 	return boardViewBody{
 		ID: view.ID, Title: view.Title, Version: view.Version, Role: view.Role, Archived: view.Archived,
-		Members: members, Lists: lists, ArchivedCards: archived,
+		Members: members, Lists: lists, ArchivedCards: archived, Tags: tagJSONList(view.Tags),
 	}
 }
