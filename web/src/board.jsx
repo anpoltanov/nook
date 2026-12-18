@@ -76,11 +76,10 @@ export function BoardPage({ id, user, locale, go }) {
   const needle = query.trim().toLowerCase()
 
   async function addColumn(title) {
-    setAdding(false)
     const name = title.trim()
     if (!name) return
     const res = await api("/api/v1/boards/" + id + "/lists", { method: "POST", body: { title: name } })
-    if (res.status === 201) load()
+    if (res.status === 201) { setAdding(false); load() }
   }
 
   async function rename(column, title) {
@@ -214,7 +213,7 @@ export function BoardPage({ id, user, locale, go }) {
                     if (e.key === "Enter") e.currentTarget.blur()
                     if (e.key === "Escape") { cancelRename.current = true; setRenaming(null) }
                   }} onBlur={(e) => { if (cancelRename.current) { cancelRename.current = false; return } rename(column, e.currentTarget.value) }} />
-                  : <span>{column.title}</span>}
+                  : <span class="col-title">{column.title}</span>}
                 <span class="menu-anchor col-tools">
                   <b>{(column.cards || []).length}</b>
                   {canEdit && <button type="button" class="icon" aria-label={t("column.menu")} onClick={() => { setMenu(menu === column.id ? null : column.id); setAsk(null) }}>⋯</button>}
@@ -254,13 +253,9 @@ export function BoardPage({ id, user, locale, go }) {
             </section>
           )
         })}
-        {canEdit && (adding
-          ? <input class="rename-input add-col" aria-label={t("column.add")} autoFocus onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur()
-            if (e.key === "Escape") { cancelRename.current = true; setAdding(false) }
-          }} onBlur={(e) => { if (cancelRename.current) { cancelRename.current = false; return } addColumn(e.currentTarget.value) }} />
-          : <button type="button" class="add-col" onMouseDown={(e) => e.preventDefault()} onClick={() => setAdding(true)}>{t("board.addColumn")}</button>)}
+        {canEdit && <button type="button" class="add-col" onClick={() => setAdding(true)}>{t("board.addColumn")}</button>}
       </div>
+      {adding && <AddColumnDialog onClose={() => setAdding(false)} onCreate={addColumn} />}
       {drag && (
         <div class="card drag-ghost" style={{ left: drag.x, top: drag.y }}>
           <h3><span>{drag.card.title}</span></h3>
@@ -503,6 +498,36 @@ function Invite({ boardId, onClose, onSaved }) {
         <div class="dialog-actions">
           <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>
           <button class="primary" type="submit" disabled={busy}>{t("common.save")}</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+export function AddColumnDialog({ onClose, onCreate }) {
+  const [title, setTitle] = useState("")
+  const [busy, setBusy] = useState(false)
+  const field = useRef(null)
+  useEffect(() => { field.current?.focus() }, [])
+  async function submit(e) {
+    e.preventDefault()
+    if (busy) return
+    const name = title.trim()
+    if (!name) return
+    setBusy(true)
+    await onCreate(name)
+    setBusy(false)
+  }
+  return (
+    <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <form class="panel" role="dialog" aria-modal="true" aria-labelledby="column-title" onSubmit={submit}>
+        <h2 id="column-title">{t("board.addColumn")}</h2>
+        <label class="field"><span>{t("column.name")}</span>
+          <input ref={field} value={title} autoFocus aria-label={t("column.name")} onInput={(e) => setTitle(e.currentTarget.value)} />
+        </label>
+        <div class="dialog-actions">
+          <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>
+          <button class="primary" type="submit" disabled={busy}>{t("board.addColumn")}</button>
         </div>
       </form>
     </div>

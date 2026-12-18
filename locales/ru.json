@@ -24,6 +24,7 @@
   "boards.name": "Название доски",
   "boards.open": "Открыть",
   "board.addColumn": "+ Колонка",
+  "column.name": "Название колонки",
   "board.search": "Поиск",
   "board.back": "Доски",
   "column.menu": "Меню колонки",

@@ -24,6 +24,7 @@
   "boards.name": "Board name",
   "boards.open": "Open",
   "board.addColumn": "+ Column",
+  "column.name": "Column name",
   "board.search": "Search",
   "board.back": "Boards",
   "column.menu": "Column menu",
