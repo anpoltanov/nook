@@ -149,8 +149,8 @@ func TestSetupLoginProfileAndTokens(t *testing.T) {
 
 	off := false
 	rec = c.call(http.MethodPatch, "/api/v1/users/"+itoa(admin.ID), map[string]any{"is_admin": off}, "")
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "last_admin") {
-		t.Fatalf("last admin %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "first_admin") {
+		t.Fatalf("first admin %d %s", rec.Code, rec.Body.String())
 	}
 	rec = c.call(http.MethodPatch, "/api/v1/users/"+itoa(mira.ID), map[string]any{"disabled": true}, "")
 	if rec.Code != http.StatusOK {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { api } from "./api.js"
 import { dueLabel, dueState, moveCardsText, t } from "./i18n.js"
+import { Spinner } from "./ui.jsx"
 
 const COLORS = ["#3c4f8a", "#a85b45", "#2f6f55", "#6d4c7d"]
 
@@ -16,7 +17,8 @@ export function BoardPage({ id, user, locale, go }) {
   const [dropList, setDropList] = useState(null)
   const [invite, setInvite] = useState(false)
   const [adding, setAdding] = useState(false)
-  const [error, setError] = useState("")
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const [boardBusy, setBoardBusy] = useState("")
   const loadGen = useRef(0)
   const cancelRename = useRef(false)
   const dragRef = useRef(null)
@@ -44,6 +46,18 @@ export function BoardPage({ id, user, locale, go }) {
   }, [id])
 
   useEffect(() => {
+    if (menu == null && ask == null && !archiveOpen) return
+    function down(event) {
+      if (event.target.closest?.(".menu-anchor, .backdrop")) return
+      setMenu(null)
+      setAsk(null)
+      setArchiveOpen(false)
+    }
+    document.addEventListener("pointerdown", down)
+    return () => document.removeEventListener("pointerdown", down)
+  }, [menu, ask, archiveOpen])
+
+  useEffect(() => {
     function onKey(e) {
       if (e.key === "/" && !typing(e.target)) {
         e.preventDefault()
@@ -55,9 +69,10 @@ export function BoardPage({ id, user, locale, go }) {
   }, [])
 
   if (missing) return <main class="page"><p>{t("error.forbidden")}</p></main>
-  if (!board) return <main><p class="note">{t("common.loading")}</p></main>
+  if (!board) return <main><Spinner /></main>
 
   const canEdit = board.role === "owner" || board.role === "editor"
+  const canOwn = board.role === "owner" || user.is_admin
   const needle = query.trim().toLowerCase()
 
   async function addColumn(title) {
@@ -65,15 +80,13 @@ export function BoardPage({ id, user, locale, go }) {
     const name = title.trim()
     if (!name) return
     const res = await api("/api/v1/boards/" + id + "/lists", { method: "POST", body: { title: name } })
-    if (res.status === 201) { setError(""); load() }
-    else setError(t("error.validation"))
+    if (res.status === 201) load()
   }
 
   async function rename(column, title) {
     const res = await api("/api/v1/lists/" + column.id, { method: "PATCH", body: { title } })
     setRenaming(null)
-    if (res.status === 200) { setError(""); load() }
-    else setError(t("error.validation"))
+    if (res.status === 200) load()
   }
 
   async function shift(column, direction) {
@@ -84,7 +97,7 @@ export function BoardPage({ id, user, locale, go }) {
     const before = direction < 0 ? lists[target].id : (lists[target + 1] ? lists[target + 1].id : null)
     const res = await api("/api/v1/lists/" + column.id + "/move", { method: "POST", body: { before_id: before } })
     setMenu(null)
-    if (res.status === 200) { setError(""); load() }
+    if (res.status === 200) load()
   }
 
   async function removeColumn(column, target) {
@@ -94,9 +107,7 @@ export function BoardPage({ id, user, locale, go }) {
     })
     setAsk(null)
     setMenu(null)
-    if (res.status === 200) { setError(""); load() }
-    else if (res.data?.error === "last_column") setError(t("column.last"))
-    else setError(t("error.generic"))
+    if (res.status === 200) load()
   }
 
   function onPointerDown(event, card) {
@@ -106,6 +117,10 @@ export function BoardPage({ id, user, locale, go }) {
     let moved = false
     function move(ev) {
       if (!moved && (ev.clientX - startX) ** 2 + (ev.clientY - startY) ** 2 < 16) return
+      if (!moved) {
+        document.body.classList.add("is-dragging")
+        window.getSelection()?.removeAllRanges()
+      }
       moved = true
       dragRef.current = card
       setDrag({ card, x: ev.clientX, y: ev.clientY })
@@ -117,6 +132,7 @@ export function BoardPage({ id, user, locale, go }) {
       window.removeEventListener("pointermove", move)
       window.removeEventListener("pointerup", up)
       window.removeEventListener("pointercancel", cancel)
+      document.body.classList.remove("is-dragging")
       setDrag(null)
       setDropList(null)
       dragRef.current = null
@@ -148,9 +164,7 @@ export function BoardPage({ id, user, locale, go }) {
       method: "POST",
       body: { list_id: listId, before_id: before, version: card.version },
     })
-    if (res.status === 409) setError(t("error.conflict"))
-    else if (res.status === 200) setError("")
-    load()
+    if (res.status === 200 || res.status === 409) load()
   }
 
   return (
@@ -165,9 +179,30 @@ export function BoardPage({ id, user, locale, go }) {
             </span>
           ))}
         </div>
+        {canOwn && (
+          <>
+            <button type="button" class="ghost" disabled={boardBusy === "archive"} onClick={async () => {
+              if (boardBusy) return
+              setBoardBusy("archive")
+              const res = await api("/api/v1/boards/" + id + "/archive", { method: "POST", body: { archived: !board.archived } })
+              setBoardBusy("")
+              if (res.status === 204) load()
+            }}>{board.archived ? t("board.restore") : t("board.archive")}</button>
+            <button type="button" class="ghost" disabled={boardBusy === "delete"} onClick={async () => {
+              if (boardBusy || !window.confirm(t("boards.deleteConfirm"))) return
+              setBoardBusy("delete")
+              const res = await api("/api/v1/boards/" + id, { method: "DELETE" })
+              setBoardBusy("")
+              if (res.status === 204) go("/")
+            }}>{t("board.delete")}</button>
+          </>
+        )}
+        {(board.archived_cards || []).length > 0 && (
+          <button type="button" class="ghost" onClick={() => setArchiveOpen(true)}>{t("card.archived")} ({board.archived_cards.length})</button>
+        )}
         {board.role === "owner" && <button type="button" class="ghost" onClick={() => setInvite(true)}>+</button>}
       </div>
-      {error && <p class="error">{error}</p>}
+      {board.archived && <p class="banner">{t("board.archived")}</p>}
       <div class="cols">
         {board.lists.map((column) => {
           const cards = (column.cards || []).filter((card) => !needle || card.title.toLowerCase().includes(needle))
@@ -180,42 +215,42 @@ export function BoardPage({ id, user, locale, go }) {
                     if (e.key === "Escape") { cancelRename.current = true; setRenaming(null) }
                   }} onBlur={(e) => { if (cancelRename.current) { cancelRename.current = false; return } rename(column, e.currentTarget.value) }} />
                   : <span>{column.title}</span>}
-                <span class="col-tools">
+                <span class="menu-anchor col-tools">
                   <b>{(column.cards || []).length}</b>
                   {canEdit && <button type="button" class="icon" aria-label={t("column.menu")} onClick={() => { setMenu(menu === column.id ? null : column.id); setAsk(null) }}>⋯</button>}
+                  {menu === column.id && (
+                    <div class="colmenu">
+                      <button type="button" onClick={() => { setRenaming(column.id); setMenu(null) }}>{t("column.rename")}</button>
+                      <button type="button" onClick={() => shift(column, -1)}>{t("column.moveLeft")}</button>
+                      <button type="button" onClick={() => shift(column, 1)}>{t("column.moveRight")}</button>
+                      <button type="button" onClick={() => { setAsk(column.id); setMenu(null) }}>{t("column.delete")}</button>
+                    </div>
+                  )}
+                  {ask === column.id && (
+                    <div class="colask">
+                      <p>{(column.cards || []).length ? moveCardsText(column.cards.length) : t("column.deleteEmpty")}</p>
+                      {(column.cards || []).length > 0 && (
+                        <select data-target={column.id} defaultValue="">
+                          <option value="" disabled>{t("column.target")}</option>
+                          {board.lists.filter((item) => item.id !== column.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}
+                        </select>
+                      )}
+                      <button type="button" onClick={() => {
+                        const select = document.querySelector(`[data-target="${column.id}"]`)
+                        const target = select && select.value ? Number(select.value) : null
+                        if ((column.cards || []).length && !target) return
+                        removeColumn(column, target)
+                      }}>{t("common.delete")}</button>
+                      <button type="button" onClick={() => setAsk(null)}>{t("common.cancel")}</button>
+                    </div>
+                  )}
                 </span>
               </div>
-              {menu === column.id && (
-                <div class="colmenu">
-                  <button type="button" onClick={() => { setRenaming(column.id); setMenu(null) }}>{t("column.rename")}</button>
-                  <button type="button" onClick={() => shift(column, -1)}>{t("column.moveLeft")}</button>
-                  <button type="button" onClick={() => shift(column, 1)}>{t("column.moveRight")}</button>
-                  <button type="button" onClick={() => { setAsk(column.id); setMenu(null) }}>{t("column.delete")}</button>
-                </div>
-              )}
-              {ask === column.id && (
-                <div class="colask">
-                  <p>{(column.cards || []).length ? moveCardsText(column.cards.length) : t("column.deleteEmpty")}</p>
-                  {(column.cards || []).length > 0 && (
-                    <select data-target={column.id} defaultValue="">
-                      <option value="" disabled>{t("column.target")}</option>
-                      {board.lists.filter((item) => item.id !== column.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}
-                    </select>
-                  )}
-                  <button type="button" onClick={() => {
-                    const select = document.querySelector(`[data-target="${column.id}"]`)
-                    const target = select && select.value ? Number(select.value) : null
-                    if ((column.cards || []).length && !target) return
-                    removeColumn(column, target)
-                  }}>{t("common.delete")}</button>
-                  <button type="button" onClick={() => setAsk(null)}>{t("common.cancel")}</button>
-                </div>
-              )}
+              {canEdit && <button type="button" class="add-card" onClick={() => setDialog({ creating: true, list_id: column.id, title: "", body_md: "", done: false, due_on: "", version: 0 })}>{t("card.new")}</button>}
               <div>
                 {cards.map((card) => <CardView key={card.id} card={card} canEdit={canEdit} timeZone={user.timezone} onPointerDown={onPointerDown} onOpen={setDialog} />)}
               </div>
               {cards.length === 0 && <div class="empty">{t("column.empty")}</div>}
-              {canEdit && <button type="button" class="add-card" onClick={() => setDialog({ creating: true, list_id: column.id, title: "", body_md: "", done: false, due_on: "", version: 0 })}>{t("card.new")}</button>}
             </section>
           )
         })}
@@ -237,12 +272,31 @@ export function BoardPage({ id, user, locale, go }) {
           lists={board.lists}
           boardId={Number(id)}
           canEdit={canEdit}
+          canDelete={canOwn}
           onClose={() => setDialog(null)}
-          onSaved={() => { setDialog(null); setError(""); load() }}
-          onConflict={() => { setError(t("error.conflict")); load() }}
+          onSaved={() => { setDialog(null); load() }}
+          onConflict={() => { load() }}
         />
       )}
-      {invite && <Invite boardId={Number(id)} onClose={() => setInvite(false)} onSaved={() => { setInvite(false); setError(""); load() }} />}
+      {archiveOpen && (
+        <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setArchiveOpen(false) }}>
+          <div class="panel" role="dialog" aria-modal="true">
+            <div class="panel-h"><h2>{t("card.archived")}</h2><button type="button" class="x" onClick={() => setArchiveOpen(false)}>{t("common.close")}</button></div>
+            {(board.archived_cards || []).map((card) => (
+              <div class="cardish row-actions" key={card.id}>
+                <button type="button" class="ghost" onClick={() => { setArchiveOpen(false); setDialog({ ...card, archived: true }) }}>{card.title}</button>
+                {(canEdit || canOwn) && (
+                  <button type="button" class="ghost" onClick={async () => {
+                    const res = await api("/api/v1/cards/" + card.id + "/archive", { method: "POST", body: { archived: false } })
+                    if (res.status === 200) { setArchiveOpen(false); load() }
+                  }}>{t("card.restore")}</button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {invite && <Invite boardId={Number(id)} onClose={() => setInvite(false)} onSaved={() => { setInvite(false); load() }} />}
     </main>
   )
 }
@@ -271,7 +325,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
   )
 }
 
-function CardDialog({ card, lists, boardId, canEdit, onClose, onSaved, onConflict }) {
+function CardDialog({ card, lists, boardId, canEdit, canDelete, onClose, onSaved, onConflict }) {
   const ref = useRef(null)
   const previewGen = useRef(0)
   const [title, setTitle] = useState(card.title || "")
@@ -309,7 +363,7 @@ function CardDialog({ card, lists, boardId, canEdit, onClose, onSaved, onConflic
     if (mode !== "preview") return
     const gen = ++previewGen.current
     const timer = setTimeout(async () => {
-      const res = await api("/api/v1/preview/markdown", { method: "POST", body: { source: body, board_id: boardId } })
+      const res = await api("/api/v1/preview/markdown", { method: "POST", body: { source: body, board_id: boardId }, quiet: true })
       if (gen !== previewGen.current || res.status !== 200) return
       setPreview(res.data.html || "")
     }, 250)
@@ -352,6 +406,22 @@ function CardDialog({ card, lists, boardId, canEdit, onClose, onSaved, onConflic
     }
   }
 
+  async function archiveCard() {
+    if (saving) return
+    setSaving(true)
+    const res = await api("/api/v1/cards/" + card.id + "/archive", { method: "POST", body: { archived: !card.archived } })
+    setSaving(false)
+    if (res.status === 200) onSaved()
+  }
+
+  async function deleteCard() {
+    if (saving || !window.confirm(t("card.deleteConfirm"))) return
+    setSaving(true)
+    const res = await api("/api/v1/cards/" + card.id, { method: "DELETE" })
+    setSaving(false)
+    if (res.status === 204) onSaved()
+  }
+
   return (
     <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <form class="panel" role="dialog" aria-modal="true" aria-labelledby="card-title" ref={ref} onSubmit={save}>
@@ -383,10 +453,17 @@ function CardDialog({ card, lists, boardId, canEdit, onClose, onSaved, onConflic
           ? <textarea class="md" value={body} disabled={!canEdit} onInput={(e) => setBody(e.currentTarget.value)} />
           : <div class="md-preview" dangerouslySetInnerHTML={{ __html: preview || "—" }} />}
         {error && <p class="error">{error}</p>}
-        {canEdit && (
+        {(canEdit || canDelete) && (
           <div class="dialog-actions">
-            <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>
-            <button class="primary" type="submit" disabled={saving}>{t("card.save")}</button>
+            {!card.creating && (canEdit || canDelete) && (
+              <button type="button" class="ghost" disabled={saving} onClick={archiveCard}>{card.archived ? t("card.restore") : t("card.archive")}</button>
+            )}
+            {!card.creating && canDelete && (
+              <button type="button" class="ghost" disabled={saving} onClick={deleteCard}>{t("card.delete")}</button>
+            )}
+            <span class="grow" />
+            {canEdit && <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>}
+            {canEdit && <button class="primary" type="submit" disabled={saving}>{t("card.save")}</button>}
           </div>
         )}
       </form>
@@ -398,9 +475,13 @@ function Invite({ boardId, onClose, onSaved }) {
   const [username, setUsername] = useState("")
   const [role, setRole] = useState("editor")
   const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
   async function submit(e) {
     e.preventDefault()
+    if (busy) return
+    setBusy(true)
     const res = await api("/api/v1/boards/" + boardId + "/members", { method: "POST", body: { username, role } })
+    setBusy(false)
     if (res.status === 201) onSaved()
     else if (res.status === 404) setError(t("error.forbidden"))
     else setError(t("error.validation"))
@@ -421,7 +502,7 @@ function Invite({ boardId, onClose, onSaved }) {
         {error && <p class="error">{error}</p>}
         <div class="dialog-actions">
           <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>
-          <button class="primary" type="submit">{t("common.save")}</button>
+          <button class="primary" type="submit" disabled={busy}>{t("common.save")}</button>
         </div>
       </form>
     </div>

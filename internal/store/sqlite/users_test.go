@@ -134,27 +134,60 @@ func TestCreateFirstUserOnce(t *testing.T) {
 	}
 }
 
-func TestLastAdmin(t *testing.T) {
+func TestFirstAdmin(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	admin, err := db.CreateUser(ctx, store.NewUser{Username: "andrey", DisplayName: "Andrey", PasswordHash: "h", IsAdmin: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	off := false
-	if _, err := db.UpdateUser(ctx, admin.ID, store.UserPatch{IsAdmin: &off}); !errors.Is(err, store.ErrLastAdmin) {
-		t.Fatalf("err %v", err)
-	}
 	other, err := db.CreateUser(ctx, store.NewUser{Username: "mira", DisplayName: "Mira", PasswordHash: "h", IsAdmin: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := db.UpdateUser(ctx, admin.ID, store.UserPatch{IsAdmin: &off})
-	if err != nil || updated.IsAdmin {
-		t.Fatalf("updated %+v err %v", updated, err)
+	off := false
+	disabled := true
+	if _, err := db.UpdateUser(ctx, admin.ID, store.UserPatch{IsAdmin: &off}); !errors.Is(err, store.ErrFirstAdmin) {
+		t.Fatalf("demote founding err %v", err)
 	}
-	if other.ID == admin.ID {
-		t.Fatal("ids")
+	if _, err := db.UpdateUser(ctx, admin.ID, store.UserPatch{Disabled: &disabled}); !errors.Is(err, store.ErrFirstAdmin) {
+		t.Fatalf("disable founding err %v", err)
+	}
+	if err := db.DeleteUser(ctx, store.Actor{UserID: other.ID, IsAdmin: true}, admin.ID); !errors.Is(err, store.ErrFirstAdmin) {
+		t.Fatalf("delete founding err %v", err)
+	}
+	updated, err := db.UpdateUser(ctx, other.ID, store.UserPatch{IsAdmin: &off})
+	if err != nil || updated.IsAdmin {
+		t.Fatalf("demote later admin %+v err %v", updated, err)
+	}
+	if err := db.DeleteUser(ctx, store.Actor{UserID: admin.ID, IsAdmin: true}, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UserByID(ctx, other.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deleted user %v", err)
+	}
+}
+
+func TestLastAdmin(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	if _, err := db.CreateUser(ctx, store.NewUser{Username: "ada", DisplayName: "Ada", PasswordHash: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := db.CreateUser(ctx, store.NewUser{Username: "mira", DisplayName: "Mira", PasswordHash: "h", IsAdmin: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := db.CreateUser(ctx, store.NewUser{Username: "lev", DisplayName: "Lev", PasswordHash: "h", IsAdmin: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	if _, err := db.UpdateUser(ctx, second.ID, store.UserPatch{IsAdmin: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpdateUser(ctx, first.ID, store.UserPatch{IsAdmin: &off}); !errors.Is(err, store.ErrLastAdmin) {
+		t.Fatalf("last admin err %v", err)
 	}
 }
 

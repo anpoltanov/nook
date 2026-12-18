@@ -11,6 +11,8 @@ var (
 	ErrDisabled = errors.New("disabled")
 	// ErrLastAdmin is a change that would leave the instance with no active admin.
 	ErrLastAdmin = errors.New("last admin")
+	// ErrFirstAdmin is a change to the founding account: it stays an admin and stays enabled.
+	ErrFirstAdmin = errors.New("first admin")
 	// ErrForbidden is a member without the role the action needs.
 	ErrForbidden = errors.New("forbidden")
 	// ErrLastColumn is an attempt to remove the only column on a board.

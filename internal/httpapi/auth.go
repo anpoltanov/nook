@@ -669,6 +669,22 @@ func (s *server) patchUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, userJSON(user))
 }
 
+func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r, true)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	if s.writeStoreErr(w, r, s.st.DeleteUser(r.Context(), actorOf(p), id)) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *server) requireAdmin(w http.ResponseWriter, r *http.Request, mutate bool) (principal, bool) {
 	p, ok := s.authenticate(w, r, mutate)
 	if !ok {

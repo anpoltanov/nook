@@ -59,6 +59,8 @@ func (s *server) writeStoreErr(w http.ResponseWriter, r *http.Request, err error
 		writeError(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, store.ErrLastAdmin):
 		writeError(w, http.StatusConflict, "last_admin")
+	case errors.Is(err, store.ErrFirstAdmin):
+		writeError(w, http.StatusConflict, "first_admin")
 	case errors.Is(err, store.ErrLastOwner):
 		writeError(w, http.StatusConflict, "last_owner")
 	case errors.Is(err, store.ErrLastColumn):

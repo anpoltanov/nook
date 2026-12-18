@@ -104,6 +104,9 @@ type Store interface {
 	CountUsers(ctx context.Context) (int, error)
 	ListUsers(ctx context.Context) ([]User, error)
 	UpdateUser(ctx context.Context, id int64, patch UserPatch) (User, error)
+	// DeleteUser removes an account. The founding admin cannot be removed.
+	// Cards and audit rows they created are kept and attributed to actor.
+	DeleteUser(ctx context.Context, actor Actor, id int64) error
 	SetPasswordHash(ctx context.Context, id int64, hash string) error
 	// ReplacePassword sets the hash, revokes every API token, and deletes every
 	// session except keepSessionHash. An empty keepSessionHash deletes them all.
@@ -142,4 +145,17 @@ type Store interface {
 	CreateCard(ctx context.Context, actor Actor, in NewCard) (Card, int64, error)
 	UpdateCard(ctx context.Context, actor Actor, cardID int64, patch CardPatch) (Card, int64, error)
 	MoveCard(ctx context.Context, actor Actor, cardID, listID int64, beforeID *int64, version int64) (Card, int64, error)
+
+	// ArchiveCard hides or restores a card. Editors and owners may do it.
+	// A token may not.
+	ArchiveCard(ctx context.Context, actor Actor, cardID int64, archived bool) (Card, int64, error)
+	// DeleteCard removes a card. Owners and the instance admin may do it.
+	// A token may not.
+	DeleteCard(ctx context.Context, actor Actor, cardID int64) (boardID, version int64, err error)
+	// ArchiveBoard hides or restores a board. The owner and the instance admin may do it.
+	// A token may not.
+	ArchiveBoard(ctx context.Context, actor Actor, boardID int64, archived bool) (int64, error)
+	// DeleteBoard removes a board and its cards. The owner and the instance admin may do it.
+	// A token may not.
+	DeleteBoard(ctx context.Context, actor Actor, boardID int64) error
 }
