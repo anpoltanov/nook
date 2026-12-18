@@ -76,7 +76,18 @@ export function BoardList({ go, locale }) {
   const [busy, setBusy] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const nameField = useRef(null)
-  useEffect(() => { if (open) nameField.current?.focus() }, [open])
+  const createGen = useRef(0)
+  function closeCreate() {
+    createGen.current += 1
+    setOpen(false)
+  }
+  useEffect(() => {
+    if (!open) return
+    nameField.current?.focus()
+    function onKey(e) { if (e.key === "Escape") closeCreate() }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [open])
   function load() {
     api("/api/v1/boards").then((res) => {
       if (res.status === 200) setBoards(res.data.boards || [])
@@ -88,9 +99,14 @@ export function BoardList({ go, locale }) {
   async function create(e) {
     e.preventDefault()
     if (busy) return
+    const gen = createGen.current
     setBusy(true)
     const res = await api("/api/v1/boards", { method: "POST", body: { title } })
     setBusy(false)
+    if (gen !== createGen.current) {
+      if (res.status === 201) load()
+      return
+    }
     if (res.status === 201) go("/boards/" + res.data.id)
     else setError(res.data?.field ? t("error.validation") : t("error.generic"))
   }
@@ -116,13 +132,13 @@ export function BoardList({ go, locale }) {
         </button>
       )}
       {open && (
-        <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false) }}>
+        <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) closeCreate() }}>
           <form class="panel" role="dialog" aria-modal="true" onSubmit={create}>
             <h2>{t("boards.create")}</h2>
             <label class="field"><span>{t("boards.name")}</span><input ref={nameField} value={title} autoFocus onInput={(e) => setTitle(e.currentTarget.value)} /></label>
             {error && <p class="error">{error}</p>}
             <div class="dialog-actions">
-              <button type="button" class="ghost" onClick={() => setOpen(false)}>{t("common.cancel")}</button>
+              <button type="button" class="ghost" onClick={closeCreate}>{t("common.cancel")}</button>
               <button class="primary" type="submit" disabled={busy}>{t("boards.create")}</button>
             </div>
           </form>
@@ -289,7 +305,18 @@ export function People({ locale }) {
   const [error, setError] = useState("")
   const [busy, setBusy] = useState("")
   const loginField = useRef(null)
-  useEffect(() => { if (open) loginField.current?.focus() }, [open])
+  const createGen = useRef(0)
+  function closeCreate() {
+    createGen.current += 1
+    setOpen(false)
+  }
+  useEffect(() => {
+    if (!open) return
+    loginField.current?.focus()
+    function onKey(e) { if (e.key === "Escape") closeCreate() }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [open])
   function load() {
     api("/api/v1/users").then((res) => {
       if (res.status === 200) setUsers(res.data.users || [])
@@ -302,17 +329,21 @@ export function People({ locale }) {
   async function create(e) {
     e.preventDefault()
     if (busy) return
+    const gen = createGen.current
     setBusy("create")
     setError("")
     const res = await api("/api/v1/users", { method: "POST", body: form })
     setBusy("")
     if (res.status === 201) {
-      setMessage(t("users.created"))
       notify(t("users.created"))
+      load()
+      if (gen !== createGen.current) return
+      setMessage(t("users.created"))
       setForm({ username: "", display_name: "", password: "", is_admin: false })
       setOpen(false)
-      load()
-    } else setError(t("error.validation"))
+      return
+    }
+    if (gen === createGen.current) setError(t("error.validation"))
   }
   async function patch(person, key, body) {
     if (busy) return
@@ -356,7 +387,7 @@ export function People({ locale }) {
       })}
       {message && <p class="note">{message}</p>}
       {open && (
-        <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false) }}>
+        <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) closeCreate() }}>
           <form class="panel" role="dialog" aria-modal="true" onSubmit={create}>
             <h2>{t("users.create")}</h2>
             <label class="field"><span>{t("users.username")}</span><input ref={loginField} value={form.username} autoFocus onInput={(e) => setForm({ ...form, username: e.currentTarget.value })} /></label>
@@ -365,7 +396,7 @@ export function People({ locale }) {
             <label class="check"><input type="checkbox" checked={form.is_admin} onChange={(e) => setForm({ ...form, is_admin: e.currentTarget.checked })} /> {t("users.admin")}</label>
             {error && <p class="error">{error}</p>}
             <div class="dialog-actions">
-              <button type="button" class="ghost" onClick={() => setOpen(false)}>{t("common.cancel")}</button>
+              <button type="button" class="ghost" onClick={closeCreate}>{t("common.cancel")}</button>
               <button class="primary" type="submit" disabled={busy === "create"}>{t("users.create")}</button>
             </div>
           </form>

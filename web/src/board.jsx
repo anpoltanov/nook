@@ -20,6 +20,7 @@ export function BoardPage({ id, user, locale, go }) {
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [boardBusy, setBoardBusy] = useState("")
   const loadGen = useRef(0)
+  const addGen = useRef(0)
   const cancelRename = useRef(false)
   const dragRef = useRef(null)
 
@@ -68,6 +69,13 @@ export function BoardPage({ id, user, locale, go }) {
     return () => window.removeEventListener("keydown", onKey)
   }, [])
 
+  useEffect(() => {
+    if (!board) return
+    if (board.role === "owner" || board.role === "editor") return
+    addGen.current += 1
+    setAdding(false)
+  }, [board])
+
   if (missing) return <main class="page"><p>{t("error.forbidden")}</p></main>
   if (!board) return <main><Spinner /></main>
 
@@ -76,10 +84,18 @@ export function BoardPage({ id, user, locale, go }) {
   const needle = query.trim().toLowerCase()
 
   async function addColumn(title) {
+    const gen = addGen.current
     const name = title.trim()
     if (!name) return
     const res = await api("/api/v1/boards/" + id + "/lists", { method: "POST", body: { title: name } })
-    if (res.status === 201) { setAdding(false); load() }
+    if (res.status === 201) load()
+    if (gen !== addGen.current) return
+    if (res.status === 201) setAdding(false)
+  }
+
+  function closeAdd() {
+    addGen.current += 1
+    setAdding(false)
   }
 
   async function rename(column, title) {
@@ -255,7 +271,7 @@ export function BoardPage({ id, user, locale, go }) {
         })}
         {canEdit && <button type="button" class="add-col" onClick={() => setAdding(true)}>{t("board.addColumn")}</button>}
       </div>
-      {adding && <AddColumnDialog onClose={() => setAdding(false)} onCreate={addColumn} />}
+      {adding && canEdit && <AddColumnDialog onClose={closeAdd} onCreate={addColumn} />}
       {drag && (
         <div class="card drag-ghost" style={{ left: drag.x, top: drag.y }}>
           <h3><span>{drag.card.title}</span></h3>
@@ -508,7 +524,12 @@ export function AddColumnDialog({ onClose, onCreate }) {
   const [title, setTitle] = useState("")
   const [busy, setBusy] = useState(false)
   const field = useRef(null)
-  useEffect(() => { field.current?.focus() }, [])
+  useEffect(() => {
+    field.current?.focus()
+    function onKey(e) { if (e.key === "Escape") onClose() }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [onClose])
   async function submit(e) {
     e.preventDefault()
     if (busy) return
