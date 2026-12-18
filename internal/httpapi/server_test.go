@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -68,8 +69,12 @@ func TestPlaceholderPage(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "nook") {
 		t.Fatalf("body %s", rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "/manifest.webmanifest") {
+	page := rec.Body.String()
+	if !strings.Contains(page, "/manifest.webmanifest") {
 		t.Fatal("page does not link the manifest")
+	}
+	if !strings.Contains(page, "/favicon.ico") || !strings.Contains(page, "/apple-touch-icon.png") {
+		t.Fatal("page does not link the favicon and apple touch icon")
 	}
 
 	rec = httptest.NewRecorder()
@@ -88,6 +93,46 @@ func TestPlaceholderPage(t *testing.T) {
 	if manifest["name"] != "nook" || manifest["display"] != "standalone" {
 		t.Fatalf("manifest %#v", manifest)
 	}
+	icons, _ := manifest["icons"].([]any)
+	var saw192, saw512, sawMaskable bool
+	for _, raw := range icons {
+		icon, _ := raw.(map[string]any)
+		switch icon["sizes"] {
+		case "192x192":
+			saw192 = true
+		case "512x512":
+			saw512 = true
+		}
+		if purpose, _ := icon["purpose"].(string); strings.Contains(purpose, "maskable") {
+			sawMaskable = true
+		}
+		src, _ := icon["src"].(string)
+		if src == "" {
+			t.Fatal("icon missing src")
+		}
+		got := get(t, h, src)
+		if ct := got.Header().Get("Content-Type"); !strings.Contains(ct, "image/png") {
+			t.Fatalf("%s content-type %q", src, ct)
+		}
+		if !bytes.HasPrefix(got.Body.Bytes(), []byte("\x89PNG")) {
+			t.Fatalf("%s is not a png", src)
+		}
+	}
+	if !saw192 || !saw512 || !sawMaskable {
+		t.Fatalf("manifest icons %#v", manifest["icons"])
+	}
+	for _, path := range []string{"/favicon-32.png", "/apple-touch-icon.png"} {
+		got := get(t, h, path)
+		if ct := got.Header().Get("Content-Type"); !strings.Contains(ct, "image/png") {
+			t.Fatalf("%s content-type %q", path, ct)
+		}
+		if !bytes.HasPrefix(got.Body.Bytes(), []byte("\x89PNG")) {
+			t.Fatalf("%s is not a png", path)
+		}
+	}
+	if ico := get(t, h, "/favicon.ico"); ico.Body.Len() < 16 {
+		t.Fatal("favicon.ico empty")
+	}
 
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/settings", nil)
@@ -95,6 +140,17 @@ func TestPlaceholderPage(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "nook") {
 		t.Fatalf("spa status %d body %s", rec.Code, rec.Body.String())
 	}
+}
+
+func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s status %d", path, rec.Code)
+	}
+	return rec
 }
 
 func testHandler(t *testing.T) (http.Handler, *sqlite.DB) {
