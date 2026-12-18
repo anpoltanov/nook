@@ -946,6 +946,10 @@ func (db *DB) ArchiveCard(ctx context.Context, actor store.Actor, cardID int64, 
 		if err := writeAudit(ctx, tx, actor, "archive_card", &card.ID); err != nil {
 			return err
 		}
+		card.Tags, err = tagsForCard(ctx, tx, card.ID)
+		if err != nil {
+			return err
+		}
 		out = card
 		return nil
 	})

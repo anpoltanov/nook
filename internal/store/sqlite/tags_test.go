@@ -120,6 +120,13 @@ func TestTagsOnCards(t *testing.T) {
 	if err != nil || len(cleared.Tags) != 1 || cleared.Tags[0].ID != lilac.ID {
 		t.Fatalf("assign %+v %v", cleared.Tags, err)
 	}
+	archived, _, err := db.ArchiveCard(ctx, ownerActor, cleared.ID, true)
+	if err != nil || len(archived.Tags) != 1 || archived.Tags[0].ID != lilac.ID {
+		t.Fatalf("archive kept tags %+v %v", archived.Tags, err)
+	}
+	if _, _, err := db.ArchiveCard(ctx, ownerActor, cleared.ID, false); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := db.DeleteTag(ctx, ownerActor, lilac.ID); err != nil {
 		t.Fatal(err)
 	}

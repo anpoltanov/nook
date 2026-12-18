@@ -346,6 +346,11 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, tags, onClose, o
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
   const [tagIDs, setTagIDs] = useState((card.tags || []).map((tag) => tag.id))
+  const liveTagIDs = (tags || []).map((tag) => tag.id)
+  useEffect(() => {
+    const live = new Set(liveTagIDs)
+    setTagIDs((list) => list.filter((id) => live.has(id)))
+  }, [liveTagIDs.join(",")])
 
   useEffect(() => {
     const root = ref.current
@@ -382,11 +387,13 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, tags, onClose, o
     if (saving) return
     setSaving(true)
     setError("")
+    const live = new Set((tags || []).map((tag) => tag.id))
+    const chosen = tagIDs.filter((id) => live.has(id))
     try {
       if (card.creating) {
         const res = await api("/api/v1/boards/" + boardId + "/cards", {
           method: "POST",
-          body: { list_id: listId, title, body_md: body, done, due_on: due, tag_ids: tagIDs },
+          body: { list_id: listId, title, body_md: body, done, due_on: due, tag_ids: chosen },
         })
         if (res.status === 201) onSaved()
         else setError(t("error.validation"))
@@ -394,7 +401,7 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, tags, onClose, o
       }
       const res = await api("/api/v1/cards/" + card.id, {
         method: "PATCH",
-        body: { title, body_md: body, done, due_on: due || null, version, tag_ids: tagIDs },
+        body: { title, body_md: body, done, due_on: due || null, version, tag_ids: chosen },
       })
       if (res.status === 409) { onConflict(); onClose(); return }
       if (res.status !== 200) { setError(t("error.validation")); return }
