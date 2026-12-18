@@ -1,7 +1,7 @@
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { api } from "./api.js"
 import { applyTheme, t } from "./i18n.js"
-import { notify } from "./ui.jsx"
+import { notify, Spinner } from "./ui.jsx"
 
 const ZONES = ["UTC", "Europe/Moscow", "Europe/Kaliningrad", "Europe/Samara", "Asia/Yekaterinburg", "Asia/Omsk", "Asia/Krasnoyarsk", "Asia/Irkutsk", "Asia/Yakutsk", "Asia/Vladivostok", "Europe/Berlin", "Europe/Helsinki", "America/New_York"]
 
@@ -69,21 +69,44 @@ export function Setup({ onDone }) {
 
 export function BoardList({ go, locale }) {
   const [boards, setBoards] = useState([])
+  const [ready, setReady] = useState(false)
   const [title, setTitle] = useState("")
   const [error, setError] = useState("")
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
+  const nameField = useRef(null)
+  const createGen = useRef(0)
+  function closeCreate() {
+    createGen.current += 1
+    setOpen(false)
+  }
+  useEffect(() => {
+    if (!open) return
+    nameField.current?.focus()
+    function onKey(e) { if (e.key === "Escape") closeCreate() }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [open])
   function load() {
-    api("/api/v1/boards").then((res) => { if (res.status === 200) setBoards(res.data.boards || []) })
+    api("/api/v1/boards").then((res) => {
+      if (res.status === 200) setBoards(res.data.boards || [])
+      setReady(true)
+    })
   }
   useEffect(load, [locale])
+  if (!ready) return <main class="page"><Spinner /></main>
   async function create(e) {
     e.preventDefault()
     if (busy) return
+    const gen = createGen.current
     setBusy(true)
     const res = await api("/api/v1/boards", { method: "POST", body: { title } })
     setBusy(false)
+    if (gen !== createGen.current) {
+      if (res.status === 201) load()
+      return
+    }
     if (res.status === 201) go("/boards/" + res.data.id)
     else setError(res.data?.field ? t("error.validation") : t("error.generic"))
   }
@@ -109,13 +132,13 @@ export function BoardList({ go, locale }) {
         </button>
       )}
       {open && (
-        <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false) }}>
+        <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) closeCreate() }}>
           <form class="panel" role="dialog" aria-modal="true" onSubmit={create}>
             <h2>{t("boards.create")}</h2>
-            <label class="field"><span>{t("boards.name")}</span><input value={title} autoFocus onInput={(e) => setTitle(e.currentTarget.value)} /></label>
+            <label class="field"><span>{t("boards.name")}</span><input ref={nameField} value={title} autoFocus onInput={(e) => setTitle(e.currentTarget.value)} /></label>
             {error && <p class="error">{error}</p>}
             <div class="dialog-actions">
-              <button type="button" class="ghost" onClick={() => setOpen(false)}>{t("common.cancel")}</button>
+              <button type="button" class="ghost" onClick={closeCreate}>{t("common.cancel")}</button>
               <button class="primary" type="submit" disabled={busy}>{t("boards.create")}</button>
             </div>
           </form>
@@ -174,8 +197,16 @@ export function Profile({ user, onUser, locale }) {
   const [tokenName, setTokenName] = useState("")
   const [fresh, setFresh] = useState("")
   const [busy, setBusy] = useState("")
+  const [tokensReady, setTokensReady] = useState(false)
   useEffect(() => {
-    api("/api/v1/me/tokens").then((res) => { if (res.status === 200) setTokens(res.data.tokens || []) })
+    let stop = false
+    setTokensReady(false)
+    api("/api/v1/me/tokens").then((res) => {
+      if (stop) return
+      if (res.status === 200) setTokens(res.data.tokens || [])
+      setTokensReady(true)
+    })
+    return () => { stop = true }
   }, [locale])
   async function saveProfile(e) {
     e.preventDefault()
@@ -243,18 +274,23 @@ export function Profile({ user, onUser, locale }) {
       <section class="sec">
         <h2>{t("profile.tokens")}</h2>
         <p class="note">{t("profile.lead")}</p>
-        {tokens.length === 0 && <p class="note">{t("profile.tokenEmpty")}</p>}
-        {tokens.map((token) => (
-          <div class="cardish row-actions" key={token.id}>
-            <div><b>{token.name}</b><br /><small>{token.prefix}…</small></div>
-            <button type="button" class="ghost" disabled={busy === "revoke-" + token.id} onClick={() => revoke(token.id)}>{t("profile.tokenRevoke")}</button>
-          </div>
-        ))}
-        {fresh && <p class="token-once">{t("profile.tokenOnce")}<br />{fresh}</p>}
-        <form onSubmit={createToken}>
-          <label class="field"><span>{t("profile.tokenName")}</span><input value={tokenName} onInput={(e) => setTokenName(e.currentTarget.value)} /></label>
-          <button class="ghost" type="submit" disabled={busy === "token"}>{t("profile.tokenCreate")}</button>
-        </form>
+        {!tokensReady && <Spinner />}
+        {tokensReady && (
+          <>
+            {tokens.length === 0 && <p class="note">{t("profile.tokenEmpty")}</p>}
+            {tokens.map((token) => (
+              <div class="cardish row-actions" key={token.id}>
+                <div><b>{token.name}</b><br /><small>{token.prefix}…</small></div>
+                <button type="button" class="ghost" disabled={busy === "revoke-" + token.id} onClick={() => revoke(token.id)}>{t("profile.tokenRevoke")}</button>
+              </div>
+            ))}
+            {fresh && <p class="token-once">{t("profile.tokenOnce")}<br />{fresh}</p>}
+            <form onSubmit={createToken}>
+              <label class="field"><span>{t("profile.tokenName")}</span><input value={tokenName} onInput={(e) => setTokenName(e.currentTarget.value)} /></label>
+              <button class="ghost" type="submit" disabled={busy === "token"}>{t("profile.tokenCreate")}</button>
+            </form>
+          </>
+        )}
       </section>
     </main>
   )
@@ -262,28 +298,52 @@ export function Profile({ user, onUser, locale }) {
 
 export function People({ locale }) {
   const [users, setUsers] = useState([])
+  const [ready, setReady] = useState(false)
+  const [open, setOpen] = useState(false)
   const [form, setForm] = useState({ username: "", display_name: "", password: "", is_admin: false })
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState("")
+  const loginField = useRef(null)
+  const createGen = useRef(0)
+  function closeCreate() {
+    createGen.current += 1
+    setOpen(false)
+  }
+  useEffect(() => {
+    if (!open) return
+    loginField.current?.focus()
+    function onKey(e) { if (e.key === "Escape") closeCreate() }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [open])
   function load() {
-    api("/api/v1/users").then((res) => { if (res.status === 200) setUsers(res.data.users || []) })
+    api("/api/v1/users").then((res) => {
+      if (res.status === 200) setUsers(res.data.users || [])
+      setReady(true)
+    })
   }
   useEffect(load, [locale])
+  if (!ready) return <main class="page"><Spinner /></main>
   const founding = users.reduce((min, person) => Math.min(min, person.id), users[0]?.id ?? 0)
   async function create(e) {
     e.preventDefault()
     if (busy) return
+    const gen = createGen.current
     setBusy("create")
     setError("")
     const res = await api("/api/v1/users", { method: "POST", body: form })
     setBusy("")
     if (res.status === 201) {
-      setMessage(t("users.created"))
       notify(t("users.created"))
-      setForm({ username: "", display_name: "", password: "", is_admin: false })
       load()
-    } else setError(t("error.validation"))
+      if (gen !== createGen.current) return
+      setMessage(t("users.created"))
+      setForm({ username: "", display_name: "", password: "", is_admin: false })
+      setOpen(false)
+      return
+    }
+    if (gen === createGen.current) setError(t("error.validation"))
   }
   async function patch(person, key, body) {
     if (busy) return
@@ -302,7 +362,10 @@ export function People({ locale }) {
   }
   return (
     <main class="page">
-      <h1>{t("users.title")}</h1>
+      <div class="row-actions">
+        <h1>{t("users.title")}</h1>
+        <button type="button" class="primary" onClick={() => { setError(""); setMessage(""); setForm({ username: "", display_name: "", password: "", is_admin: false }); setOpen(true) }}>{t("users.create")}</button>
+      </div>
       {users.map((person) => {
         const locked = person.id === founding
         return (
@@ -322,16 +385,23 @@ export function People({ locale }) {
           </div>
         )
       })}
-      <form class="sec" onSubmit={create}>
-        <h2>{t("users.create")}</h2>
-        <label class="field"><span>{t("users.username")}</span><input value={form.username} onInput={(e) => setForm({ ...form, username: e.currentTarget.value })} /></label>
-        <label class="field"><span>{t("profile.displayName")}</span><input value={form.display_name} onInput={(e) => setForm({ ...form, display_name: e.currentTarget.value })} /></label>
-        <label class="field"><span>{t("users.password")}</span><input type="password" value={form.password} onInput={(e) => setForm({ ...form, password: e.currentTarget.value })} /></label>
-        <label class="check"><input type="checkbox" checked={form.is_admin} onChange={(e) => setForm({ ...form, is_admin: e.currentTarget.checked })} /> {t("users.admin")}</label>
-        {message && <p class="note">{message}</p>}
-        {error && <p class="error">{error}</p>}
-        <button class="primary" type="submit" disabled={busy === "create"}>{t("users.create")}</button>
-      </form>
+      {message && <p class="note">{message}</p>}
+      {open && (
+        <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) closeCreate() }}>
+          <form class="panel" role="dialog" aria-modal="true" onSubmit={create}>
+            <h2>{t("users.create")}</h2>
+            <label class="field"><span>{t("users.username")}</span><input ref={loginField} value={form.username} autoFocus onInput={(e) => setForm({ ...form, username: e.currentTarget.value })} /></label>
+            <label class="field"><span>{t("profile.displayName")}</span><input value={form.display_name} onInput={(e) => setForm({ ...form, display_name: e.currentTarget.value })} /></label>
+            <label class="field"><span>{t("users.password")}</span><input type="password" value={form.password} onInput={(e) => setForm({ ...form, password: e.currentTarget.value })} /></label>
+            <label class="check"><input type="checkbox" checked={form.is_admin} onChange={(e) => setForm({ ...form, is_admin: e.currentTarget.checked })} /> {t("users.admin")}</label>
+            {error && <p class="error">{error}</p>}
+            <div class="dialog-actions">
+              <button type="button" class="ghost" onClick={closeCreate}>{t("common.cancel")}</button>
+              <button class="primary" type="submit" disabled={busy === "create"}>{t("users.create")}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </main>
   )
 }

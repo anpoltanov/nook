@@ -1,0 +1,72 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import test from "node:test"
+import { fileURLToPath } from "node:url"
+import { h } from "preact"
+import { render } from "preact-render-to-string"
+import { createServer } from "vite"
+import preact from "@preact/preset-vite"
+
+const root = fileURLToPath(new URL(".", import.meta.url))
+const server = await createServer({
+  root,
+  plugins: [preact()],
+  server: { middlewareMode: true },
+  appType: "custom",
+  logLevel: "error",
+})
+const pages = await server.ssrLoadModule("/src/pages.jsx")
+const board = await server.ssrLoadModule("/src/board.jsx")
+
+test("boards list shows a spinner until the boards arrive", () => {
+  const html = render(h(pages.BoardList, { go() {}, locale: "en" }))
+  assert.match(html, /class="spinner"/)
+  assert.doesNotMatch(html, /class="board-list"/)
+})
+
+test("people shows a spinner and does not render the account form yet", () => {
+  const html = render(h(pages.People, { locale: "en" }))
+  assert.match(html, /class="spinner"/)
+  assert.doesNotMatch(html, /<form/)
+})
+
+test("profile tokens show a spinner until they arrive", () => {
+  const html = render(h(pages.Profile, {
+    user: { display_name: "Ada", email: "", timezone: "UTC", theme: "auto" },
+    onUser() {},
+    locale: "en",
+  }))
+  assert.match(html, /class="spinner"/)
+  assert.doesNotMatch(html, /profile\.tokenEmpty/)
+})
+
+test("add column opens a dialog and focuses the name", () => {
+  const html = render(h(board.AddColumnDialog, { onClose() {}, onCreate() {} }))
+  assert.match(html, /role="dialog"/)
+  assert.match(html, /autofocus/i)
+  assert.match(html, /column\.name/)
+  assert.doesNotMatch(html, /class="add-col"/)
+})
+
+test("adding a person is a dialog, not an inline form", () => {
+  const jsx = readFileSync(new URL("./src/pages.jsx", import.meta.url), "utf8")
+  const people = jsx.slice(jsx.indexOf("export function People"))
+  assert.match(people, /role="dialog"/)
+  assert.match(people, /autoFocus/)
+  assert.doesNotMatch(people, /<form class="sec"/)
+})
+
+test("column titles are ink, not the muted header color", () => {
+  const css = readFileSync(new URL("./src/styles.css", import.meta.url), "utf8")
+  const block = css.match(/\.col-title\s*\{[^}]+\}/)
+  assert.ok(block, "missing .col-title")
+  assert.match(block[0], /color:\s*var\(--ink\)/)
+  assert.match(block[0], /font-size:\s*14px/)
+  const jsx = readFileSync(new URL("./src/board.jsx", import.meta.url), "utf8")
+  assert.match(jsx, /class="col-title"/)
+  assert.doesNotMatch(jsx, /rename-input add-col/)
+})
+
+test.after(async () => {
+  await server.close()
+})
