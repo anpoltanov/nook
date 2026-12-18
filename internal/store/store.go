@@ -165,4 +165,17 @@ type Store interface {
 	UpdateTag(ctx context.Context, actor Actor, tagID int64, name, color *string) (Tag, int64, error)
 	// DeleteTag removes a tag from the board and from every card. A token may not.
 	DeleteTag(ctx context.Context, actor Actor, tagID int64) (boardID, version int64, err error)
+
+	// CreateChecklist adds a list on a card. Editors and owners may do it, including with a token.
+	CreateChecklist(ctx context.Context, actor Actor, cardID int64, title string) (Checklist, int64, error)
+	// UpdateChecklist renames a list. A token may do it.
+	UpdateChecklist(ctx context.Context, actor Actor, checklistID int64, title string) (Checklist, int64, error)
+	// DeleteChecklist removes a list and its items. A token may not.
+	DeleteChecklist(ctx context.Context, actor Actor, checklistID int64) (boardID, version int64, err error)
+	// CreateChecklistItem appends an item. Editors and owners may do it, including with a token.
+	CreateChecklistItem(ctx context.Context, actor Actor, checklistID int64, title string) (ChecklistItem, int64, error)
+	// UpdateChecklistItem renames an item or ticks it. A commenter may tick. A token may rename or tick.
+	UpdateChecklistItem(ctx context.Context, actor Actor, itemID int64, title *string, done *bool) (ChecklistItem, int64, error)
+	// DeleteChecklistItem removes an item. A token may not.
+	DeleteChecklistItem(ctx context.Context, actor Actor, itemID int64) (boardID, version int64, err error)
 }

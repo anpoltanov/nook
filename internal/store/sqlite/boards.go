@@ -123,6 +123,9 @@ func (db *DB) LoadBoard(ctx context.Context, boardID, userID int64) (store.Board
 	for i := range view.ArchivedCards {
 		view.ArchivedCards[i].Tags = tagsOrEmpty(byCard[view.ArchivedCards[i].ID])
 	}
+	if err := attachChecklists(ctx, db.sql, boardID, view.Columns, view.ArchivedCards); err != nil {
+		return store.BoardView{}, err
+	}
 	return view, nil
 }
 

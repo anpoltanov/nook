@@ -72,19 +72,39 @@ func AllowedTagColor(color string) bool {
 // Done changes only through UpdateCard, never because the card moved.
 // Tags is empty when the card has none. It is never nil after a store read.
 type Card struct {
-	ID        int64
-	BoardID   int64
-	ListID    int64
-	Title     string
-	BodyMD    string
-	Done      bool
-	DueOn     string
-	Position  string
-	Version   int64
-	CreatedBy int64
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Tags      []Tag
+	ID         int64
+	BoardID    int64
+	ListID     int64
+	Title      string
+	BodyMD     string
+	Done       bool
+	DueOn      string
+	Position   string
+	Version    int64
+	CreatedBy  int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	Tags       []Tag
+	Checklists []Checklist
+}
+
+// Checklist is one list on a card. Items is empty when the list has none.
+type Checklist struct {
+	ID       int64
+	CardID   int64
+	BoardID  int64
+	Title    string
+	Position string
+	Items    []ChecklistItem
+}
+
+// ChecklistItem is one line. Done is independent of the card's done flag.
+type ChecklistItem struct {
+	ID       int64
+	BoardID  int64
+	Title    string
+	Done     bool
+	Position string
 }
 
 // BoardView is the snapshot the board page loads.
