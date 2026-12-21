@@ -83,13 +83,13 @@ func indexCard(ctx context.Context, tx *sql.Tx, cardID int64) error {
 
 func (db *DB) SearchBoard(ctx context.Context, userID, boardID int64, query string) ([]int64, error) {
 	match := ftsQuery(query)
-	if match == "" {
-		return []int64{}, nil
-	}
 	var ids []int64
 	err := db.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := memberRole(ctx, tx, boardID, userID); err != nil {
 			return err
+		}
+		if match == "" {
+			return nil
 		}
 		rows, err := tx.QueryContext(ctx, `
 			SELECT card_id FROM card_search

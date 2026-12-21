@@ -73,6 +73,13 @@ func TestCommentsAndSearch(t *testing.T) {
 	if _, err := db.SearchBoard(ctx, viewer.ID+99, board.ID, "lamp"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("stranger search %v", err)
 	}
+	if _, err := db.SearchBoard(ctx, viewer.ID+99, board.ID, "..."); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("stranger punctuation search %v", err)
+	}
+	empty, err := db.SearchBoard(ctx, commenter.ID, board.ID, "...")
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("member punctuation search %v %v", empty, err)
+	}
 
 	if _, _, err := db.DeleteComment(ctx, ownerActor, note.ID); err != nil {
 		t.Fatal(err)

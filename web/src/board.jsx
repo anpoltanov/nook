@@ -23,6 +23,9 @@ export function BoardPage({ id, user, locale, go }) {
   const [hits, setHits] = useState(null)
   const [boardBusy, setBoardBusy] = useState("")
   const loadGen = useRef(0)
+  const shown = useRef(false)
+  const loadRef = useRef(null)
+  const searchGen = useRef(0)
   const addGen = useRef(0)
   const cancelRename = useRef(false)
   const dragRef = useRef(null)
@@ -30,22 +33,27 @@ export function BoardPage({ id, user, locale, go }) {
   async function load() {
     const gen = ++loadGen.current
     const started = Date.now()
-    const first = board == null
+    const first = !shown.current
     const res = await api("/api/v1/boards/" + id)
     if (gen !== loadGen.current) return
     if (res.status === 401) return
     if (first) await holdUntil(started)
     if (gen !== loadGen.current) return
-    if (res.status === 200) { setBoard(res.data); setMissing(false) }
+    if (res.status === 200) { shown.current = true; setBoard(res.data); setMissing(false) }
     else if (res.status === 404) setMissing(true)
   }
-  useEffect(() => { load() }, [id, locale])
+  loadRef.current = load
+  useEffect(() => { shown.current = false; load() }, [id, locale])
   useEffect(() => {
     const q = query.trim()
-    if (!q) { setHits(null); return }
+    const gen = ++searchGen.current
+    setHits(null)
+    if (!q) return
     const timer = setTimeout(async () => {
       const res = await api("/api/v1/boards/" + id + "/search?q=" + encodeURIComponent(q), { quiet: true })
+      if (gen !== searchGen.current) return
       if (res.status === 200) setHits(new Set(res.data.card_ids || []))
+      else setHits(null)
     }, 200)
     return () => clearTimeout(timer)
   }, [query, id, board && board.version])
@@ -55,7 +63,7 @@ export function BoardPage({ id, user, locale, go }) {
     let timer
     const refresh = () => {
       clearTimeout(timer)
-      timer = setTimeout(load, 40)
+      timer = setTimeout(() => loadRef.current(), 40)
     }
     const types = ["card.created", "card.updated", "card.moved", "column.added", "column.updated", "column.moved", "column.removed", "board.updated", "resync"]
     types.forEach((type) => source.addEventListener(type, refresh))
@@ -305,6 +313,7 @@ export function BoardPage({ id, user, locale, go }) {
           canComment={canEdit || board.role === "commenter"}
           userId={user.id}
           owner={board.role === "owner"}
+          boardVersion={board.version}
           tags={board.tags || []}
           onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); load() }}
@@ -361,7 +370,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
   )
 }
 
-function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComment, userId, owner, tags, onClose, onSaved, onConflict }) {
+function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComment, userId, owner, boardVersion, tags, onClose, onSaved, onConflict }) {
   const ref = useRef(null)
   const previewGen = useRef(0)
   const [title, setTitle] = useState(card.title || "")
@@ -509,7 +518,7 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
           <Checklists cardId={card.id} initial={card.checklists || []} canEdit={canEdit} canTick={canTick} onChanged={onConflict} />
         )}
         {!card.creating && (
-          <Comments cardId={card.id} canComment={canComment} userId={userId} owner={owner} />
+          <Comments cardId={card.id} canComment={canComment} userId={userId} owner={owner} version={boardVersion} />
         )}
         {error && <p class="error">{error}</p>}
         {(canEdit || canDelete) && (
@@ -726,7 +735,7 @@ function commentTime(iso) {
   return new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(date)
 }
 
-function Comments({ cardId, canComment, userId, owner }) {
+function Comments({ cardId, canComment, userId, owner, version }) {
   const [comments, setComments] = useState([])
   const [ready, setReady] = useState(false)
   const [body, setBody] = useState("")
@@ -739,7 +748,10 @@ function Comments({ cardId, canComment, userId, owner }) {
       setReady(true)
     })
   }
-  useEffect(load, [cardId])
+  useEffect(load, [cardId, version])
+  useEffect(() => {
+    if (!canComment) setEditing(null)
+  }, [canComment])
   async function add() {
     if (busy || !body.trim()) return
     setBusy("add")
@@ -772,14 +784,14 @@ function Comments({ cardId, canComment, userId, owner }) {
             <b>{comment.display_name || comment.username}</b>
             <time dateTime={comment.created_at}>{commentTime(comment.created_at)}</time>
           </header>
-          {editing === comment.id
+          {canComment && editing === comment.id
             ? <textarea value={draft} aria-label={t("comment.edit")} onInput={(e) => setDraft(e.currentTarget.value)} />
             : <div class="md-preview" dangerouslySetInnerHTML={{ __html: comment.body_html || "" }} />}
           <div class="dialog-actions">
-            {comment.user_id === userId && editing !== comment.id && (
+            {canComment && comment.user_id === userId && editing !== comment.id && (
               <button type="button" class="ghost" onClick={() => { setEditing(comment.id); setDraft(comment.body) }}>{t("comment.edit")}</button>
             )}
-            {editing === comment.id && (
+            {canComment && editing === comment.id && (
               <button type="button" class="ghost" disabled={busy === "edit-" + comment.id} onClick={() => save(comment)}>{t("comment.save")}</button>
             )}
             {(comment.user_id === userId || owner) && (
