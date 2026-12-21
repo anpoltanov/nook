@@ -5,6 +5,14 @@ export function Spinner() {
   return <div class="spinner" role="status" aria-label={t("common.loading")} />
 }
 
+// A local response can finish in one frame, before the spinner is painted.
+// Hold the loading state long enough that the spinner is actually seen.
+export function holdUntil(started, ms = 400) {
+  const left = ms - (Date.now() - started)
+  if (left <= 0) return Promise.resolve()
+  return new Promise((resolve) => setTimeout(resolve, left))
+}
+
 export function notify(text) {
   window.dispatchEvent(new CustomEvent("nook:toast", { detail: { text } }))
 }

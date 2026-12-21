@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { api } from "./api.js"
-import { dueLabel, dueState, moveCardsText, t } from "./i18n.js"
-import { Spinner } from "./ui.jsx"
+import { dueLabel, dueState, lang, moveCardsText, t } from "./i18n.js"
+import { holdUntil, Spinner } from "./ui.jsx"
 
 const COLORS = ["#3c4f8a", "#a85b45", "#2f6f55", "#6d4c7d"]
-const TAG_COLORS = ["#e4e1f8", "#f8e3df", "#d9f0e4", "#f8efd2", "#d9e7f8", "#f6e1ef", "#d7f1ee", "#f4e6d2"]
+const TAG_COLORS = ["#c4b5fd", "#f5b5a8", "#9ed9b4", "#efd27a", "#9ec9f2", "#efb3dc", "#8fd9d2", "#f0c48a"]
 
 export function BoardPage({ id, user, locale, go }) {
   const [board, setBoard] = useState(null)
@@ -20,6 +20,7 @@ export function BoardPage({ id, user, locale, go }) {
   const [adding, setAdding] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
+  const [hits, setHits] = useState(null)
   const [boardBusy, setBoardBusy] = useState("")
   const loadGen = useRef(0)
   const addGen = useRef(0)
@@ -28,13 +29,26 @@ export function BoardPage({ id, user, locale, go }) {
 
   async function load() {
     const gen = ++loadGen.current
+    const started = Date.now()
+    const first = board == null
     const res = await api("/api/v1/boards/" + id)
     if (gen !== loadGen.current) return
     if (res.status === 401) return
+    if (first) await holdUntil(started)
+    if (gen !== loadGen.current) return
     if (res.status === 200) { setBoard(res.data); setMissing(false) }
     else if (res.status === 404) setMissing(true)
   }
   useEffect(() => { load() }, [id, locale])
+  useEffect(() => {
+    const q = query.trim()
+    if (!q) { setHits(null); return }
+    const timer = setTimeout(async () => {
+      const res = await api("/api/v1/boards/" + id + "/search?q=" + encodeURIComponent(q), { quiet: true })
+      if (res.status === 200) setHits(new Set(res.data.card_ids || []))
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [query, id, board && board.version])
 
   useEffect(() => {
     const source = new EventSource("/api/v1/boards/" + id + "/events")
@@ -223,7 +237,7 @@ export function BoardPage({ id, user, locale, go }) {
       {board.archived && <p class="banner">{t("board.archived")}</p>}
       <div class="cols">
         {board.lists.map((column) => {
-          const cards = (column.cards || []).filter((card) => !needle || card.title.toLowerCase().includes(needle))
+          const cards = (column.cards || []).filter((card) => !needle || (hits ? hits.has(card.id) : card.title.toLowerCase().includes(needle)))
           return (
             <section class={"col" + (dropList === column.id ? " drop" : "")} data-list={column.id} key={column.id}>
               <div class="col-h">
@@ -288,6 +302,9 @@ export function BoardPage({ id, user, locale, go }) {
           canEdit={canEdit}
           canDelete={canOwn}
           canTick={canEdit || board.role === "commenter"}
+          canComment={canEdit || board.role === "commenter"}
+          userId={user.id}
+          owner={board.role === "owner"}
           tags={board.tags || []}
           onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); load() }}
@@ -344,7 +361,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
   )
 }
 
-function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, tags, onClose, onSaved, onConflict }) {
+function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComment, userId, owner, tags, onClose, onSaved, onConflict }) {
   const ref = useRef(null)
   const previewGen = useRef(0)
   const [title, setTitle] = useState(card.title || "")
@@ -490,6 +507,9 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, tags, o
           : <div class="md-preview" dangerouslySetInnerHTML={{ __html: preview || "—" }} />}
         {!card.creating && (
           <Checklists cardId={card.id} initial={card.checklists || []} canEdit={canEdit} canTick={canTick} onChanged={onConflict} />
+        )}
+        {!card.creating && (
+          <Comments cardId={card.id} canComment={canComment} userId={userId} owner={owner} />
         )}
         {error && <p class="error">{error}</p>}
         {(canEdit || canDelete) && (
@@ -694,6 +714,84 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
             <input value={title} aria-label={t("checklist.name")} onInput={(e) => setTitle(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addList(e) } }} />
           </label>
           <button type="button" class="ghost" disabled={busy === "list"} onClick={(e) => addList(e)}>{t("checklist.add")}</button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function commentTime(iso) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  return new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(date)
+}
+
+function Comments({ cardId, canComment, userId, owner }) {
+  const [comments, setComments] = useState([])
+  const [ready, setReady] = useState(false)
+  const [body, setBody] = useState("")
+  const [editing, setEditing] = useState(null)
+  const [draft, setDraft] = useState("")
+  const [busy, setBusy] = useState("")
+  function load() {
+    api("/api/v1/cards/" + cardId + "/comments").then((res) => {
+      if (res.status === 200) setComments(res.data.comments || [])
+      setReady(true)
+    })
+  }
+  useEffect(load, [cardId])
+  async function add() {
+    if (busy || !body.trim()) return
+    setBusy("add")
+    const res = await api("/api/v1/cards/" + cardId + "/comments", { method: "POST", body: { body } })
+    setBusy("")
+    if (res.status === 201) { setBody(""); load() }
+  }
+  async function save(comment) {
+    if (busy || !draft.trim()) return
+    setBusy("edit-" + comment.id)
+    const res = await api("/api/v1/comments/" + comment.id, { method: "PATCH", body: { body: draft } })
+    setBusy("")
+    if (res.status === 200) { setEditing(null); load() }
+  }
+  async function remove(comment) {
+    if (busy || !window.confirm(t("comment.deleteConfirm"))) return
+    setBusy("delete-" + comment.id)
+    const res = await api("/api/v1/comments/" + comment.id, { method: "DELETE" })
+    setBusy("")
+    if (res.status === 204) load()
+  }
+  return (
+    <section class="comments" aria-label={t("comment.title")}>
+      <h3>{t("comment.title")}</h3>
+      {!ready && <Spinner />}
+      {ready && comments.length === 0 && <p class="note">{t("comment.empty")}</p>}
+      {comments.map((comment) => (
+        <article class="comment" key={comment.id}>
+          <header>
+            <b>{comment.display_name || comment.username}</b>
+            <time dateTime={comment.created_at}>{commentTime(comment.created_at)}</time>
+          </header>
+          {editing === comment.id
+            ? <textarea value={draft} aria-label={t("comment.edit")} onInput={(e) => setDraft(e.currentTarget.value)} />
+            : <div class="md-preview" dangerouslySetInnerHTML={{ __html: comment.body_html || "" }} />}
+          <div class="dialog-actions">
+            {comment.user_id === userId && editing !== comment.id && (
+              <button type="button" class="ghost" onClick={() => { setEditing(comment.id); setDraft(comment.body) }}>{t("comment.edit")}</button>
+            )}
+            {editing === comment.id && (
+              <button type="button" class="ghost" disabled={busy === "edit-" + comment.id} onClick={() => save(comment)}>{t("comment.save")}</button>
+            )}
+            {(comment.user_id === userId || owner) && (
+              <button type="button" class="ghost" disabled={busy === "delete-" + comment.id} onClick={() => remove(comment)}>{t("comment.delete")}</button>
+            )}
+          </div>
+        </article>
+      ))}
+      {canComment && (
+        <div class="comment-add">
+          <textarea class="md" value={body} aria-label={t("comment.add")} onInput={(e) => setBody(e.currentTarget.value)} />
+          <button type="button" class="ghost" disabled={busy === "add"} onClick={add}>{t("comment.add")}</button>
         </div>
       )}
     </section>

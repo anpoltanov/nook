@@ -178,4 +178,16 @@ type Store interface {
 	UpdateChecklistItem(ctx context.Context, actor Actor, itemID int64, title *string, done *bool) (ChecklistItem, int64, error)
 	// DeleteChecklistItem removes an item. A token may not.
 	DeleteChecklistItem(ctx context.Context, actor Actor, itemID int64) (boardID, version int64, err error)
+
+	// ListComments returns the comments on a card, oldest first. Any member may read them.
+	ListComments(ctx context.Context, userID, cardID int64) ([]Comment, error)
+	// CreateComment adds a comment. Commenters, editors, and owners may do it, including with a token.
+	CreateComment(ctx context.Context, actor Actor, cardID int64, body string) (Comment, int64, error)
+	// UpdateComment edits a comment. The author may do it, including with a token.
+	UpdateComment(ctx context.Context, actor Actor, commentID int64, body string) (Comment, int64, error)
+	// DeleteComment removes a comment. The author or the board owner may do it. A token may not.
+	DeleteComment(ctx context.Context, actor Actor, commentID int64) (boardID, version int64, err error)
+	// SearchBoard returns card ids on one board whose title, description, or comments match.
+	// ё and е are the same letter in the index. The caller must be a member.
+	SearchBoard(ctx context.Context, userID, boardID int64, query string) ([]int64, error)
 }

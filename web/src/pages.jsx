@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { api } from "./api.js"
 import { applyTheme, t } from "./i18n.js"
-import { notify, Spinner } from "./ui.jsx"
+import { holdUntil, notify, Spinner } from "./ui.jsx"
 
 const ZONES = ["UTC", "Europe/Moscow", "Europe/Kaliningrad", "Europe/Samara", "Asia/Yekaterinburg", "Asia/Omsk", "Asia/Krasnoyarsk", "Asia/Irkutsk", "Asia/Yakutsk", "Asia/Vladivostok", "Europe/Berlin", "Europe/Helsinki", "America/New_York"]
 
@@ -94,7 +94,16 @@ export function BoardList({ go, locale }) {
       setReady(true)
     })
   }
-  useEffect(load, [locale])
+  useEffect(() => {
+    let stop = false
+    const started = Date.now()
+    api("/api/v1/boards").then(async (res) => {
+      if (res.status === 200) setBoards(res.data.boards || [])
+      await holdUntil(started)
+      if (!stop) setReady(true)
+    })
+    return () => { stop = true }
+  }, [locale])
   if (!ready) return <main class="page"><Spinner /></main>
   async function create(e) {
     e.preventDefault()
@@ -201,10 +210,12 @@ export function Profile({ user, onUser, locale }) {
   useEffect(() => {
     let stop = false
     setTokensReady(false)
-    api("/api/v1/me/tokens").then((res) => {
+    const started = Date.now()
+    api("/api/v1/me/tokens").then(async (res) => {
       if (stop) return
       if (res.status === 200) setTokens(res.data.tokens || [])
-      setTokensReady(true)
+      await holdUntil(started)
+      if (!stop) setTokensReady(true)
     })
     return () => { stop = true }
   }, [locale])
@@ -323,7 +334,16 @@ export function People({ locale }) {
       setReady(true)
     })
   }
-  useEffect(load, [locale])
+  useEffect(() => {
+    let stop = false
+    const started = Date.now()
+    api("/api/v1/users").then(async (res) => {
+      if (res.status === 200) setUsers(res.data.users || [])
+      await holdUntil(started)
+      if (!stop) setReady(true)
+    })
+    return () => { stop = true }
+  }, [locale])
   if (!ready) return <main class="page"><Spinner /></main>
   const founding = users.reduce((min, person) => Math.min(min, person.id), users[0]?.id ?? 0)
   async function create(e) {
