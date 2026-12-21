@@ -287,6 +287,7 @@ export function BoardPage({ id, user, locale, go }) {
           boardId={Number(id)}
           canEdit={canEdit}
           canDelete={canOwn}
+          canTick={canEdit || board.role === "commenter"}
           tags={board.tags || []}
           onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); load() }}
@@ -332,6 +333,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
         <span>{card.title}</span>
       </h3>
       <TagPills tags={card.tags} />
+      <ChecklistCount lists={card.checklists} />
       {(card.due_on || state === "over") && (
         <footer>
           {card.due_on && <span class={"due" + (card.done ? "" : " " + (state || "later"))}>{dueLabel(card.due_on, timeZone)}</span>}
@@ -342,7 +344,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
   )
 }
 
-function CardDialog({ card, lists, boardId, canEdit, canDelete, tags, onClose, onSaved, onConflict }) {
+function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, tags, onClose, onSaved, onConflict }) {
   const ref = useRef(null)
   const previewGen = useRef(0)
   const [title, setTitle] = useState(card.title || "")
@@ -486,6 +488,9 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, tags, onClose, o
         {mode === "write"
           ? <textarea class="md" value={body} disabled={!canEdit} onInput={(e) => setBody(e.currentTarget.value)} />
           : <div class="md-preview" dangerouslySetInnerHTML={{ __html: preview || "—" }} />}
+        {!card.creating && (
+          <Checklists cardId={card.id} initial={card.checklists || []} canEdit={canEdit} canTick={canTick} onChanged={onConflict} />
+        )}
         {error && <p class="error">{error}</p>}
         {(canEdit || canDelete) && (
           <div class="dialog-actions">
@@ -575,6 +580,123 @@ export function AddColumnDialog({ onClose, onCreate }) {
         </div>
       </form>
     </div>
+  )
+}
+
+function ChecklistCount({ lists }) {
+  let done = 0
+  let total = 0
+  for (const list of lists || []) {
+    for (const item of list.items || []) {
+      total++
+      if (item.done) done++
+    }
+  }
+  if (!total) return null
+  return <span class="check-count">{done}/{total}</span>
+}
+
+function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
+  const [lists, setLists] = useState(initial)
+  const [title, setTitle] = useState("")
+  const [itemTitle, setItemTitle] = useState({})
+  const [busy, setBusy] = useState("")
+  function refresh(next) {
+    setLists(next)
+    onChanged()
+  }
+  async function addList(e) {
+    e.preventDefault()
+    if (busy || !title.trim()) return
+    setBusy("list")
+    const res = await api("/api/v1/cards/" + cardId + "/checklists", { method: "POST", body: { title } })
+    setBusy("")
+    if (res.status === 201) {
+      setTitle("")
+      refresh([...lists, res.data])
+    }
+  }
+  async function rename(list, next) {
+    const name = next.trim()
+    if (!name || name === list.title || busy) return
+    setBusy("rename-" + list.id)
+    const res = await api("/api/v1/checklists/" + list.id, { method: "PATCH", body: { title: name } })
+    setBusy("")
+    if (res.status === 200) refresh(lists.map((item) => item.id === list.id ? { ...item, title: res.data.title } : item))
+  }
+  async function removeList(list) {
+    if (busy || !window.confirm(t("checklist.deleteConfirm"))) return
+    setBusy("delete-" + list.id)
+    const res = await api("/api/v1/checklists/" + list.id, { method: "DELETE" })
+    setBusy("")
+    if (res.status === 204) refresh(lists.filter((item) => item.id !== list.id))
+  }
+  async function addItem(list, e) {
+    e.preventDefault()
+    const name = (itemTitle[list.id] || "").trim()
+    if (busy || !name) return
+    setBusy("item-" + list.id)
+    const res = await api("/api/v1/checklists/" + list.id + "/items", { method: "POST", body: { title: name } })
+    setBusy("")
+    if (res.status === 201) {
+      setItemTitle({ ...itemTitle, [list.id]: "" })
+      refresh(lists.map((item) => item.id === list.id ? { ...item, items: [...(item.items || []), res.data] } : item))
+    }
+  }
+  async function tick(list, item, done) {
+    if (busy) return
+    setBusy("tick-" + item.id)
+    const res = await api("/api/v1/checklist-items/" + item.id, { method: "PATCH", body: { done } })
+    setBusy("")
+    if (res.status === 200) {
+      refresh(lists.map((entry) => entry.id === list.id ? { ...entry, items: entry.items.map((line) => line.id === item.id ? { ...line, done: res.data.done } : line) } : entry))
+    }
+  }
+  async function removeItem(list, item) {
+    if (busy) return
+    setBusy("drop-" + item.id)
+    const res = await api("/api/v1/checklist-items/" + item.id, { method: "DELETE" })
+    setBusy("")
+    if (res.status === 204) refresh(lists.map((entry) => entry.id === list.id ? { ...entry, items: entry.items.filter((line) => line.id !== item.id) } : entry))
+  }
+  return (
+    <section class="checks" aria-label={t("checklist.title")}>
+      <h3>{t("checklist.title")}</h3>
+      {lists.length === 0 && <p class="note">{t("checklist.empty")}</p>}
+      {lists.map((list) => (
+        <div class="check-list" key={list.id}>
+          {canEdit
+            ? <input class="rename-input" defaultValue={list.title} aria-label={t("checklist.name")} disabled={busy === "rename-" + list.id} onBlur={(e) => rename(list, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur() } }} />
+            : <h3>{list.title}</h3>}
+          {(list.items || []).map((item) => (
+            <div class="check-item" key={item.id}>
+              <label class="check">
+                <input type="checkbox" checked={!!item.done} disabled={!canTick || busy === "tick-" + item.id} onChange={(e) => tick(list, item, e.currentTarget.checked)} />
+                <span>{item.title}</span>
+              </label>
+              {canEdit && <button type="button" class="ghost" disabled={busy === "drop-" + item.id} onClick={() => removeItem(list, item)}>{t("checklist.deleteItem")}</button>}
+            </div>
+          ))}
+          {canEdit && (
+            <div class="check-add">
+              <label class="field"><span>{t("checklist.item")}</span>
+                <input value={itemTitle[list.id] || ""} aria-label={t("checklist.addItem")} onInput={(e) => setItemTitle({ ...itemTitle, [list.id]: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addItem(list, e) } }} />
+              </label>
+              <button type="button" class="ghost" disabled={busy === "item-" + list.id} onClick={(e) => addItem(list, e)}>{t("checklist.addItem")}</button>
+            </div>
+          )}
+          {canEdit && <button type="button" class="ghost" disabled={busy === "delete-" + list.id} onClick={() => removeList(list)}>{t("checklist.delete")}</button>}
+        </div>
+      ))}
+      {canEdit && (
+        <div class="check-add">
+          <label class="field"><span>{t("checklist.name")}</span>
+            <input value={title} aria-label={t("checklist.name")} onInput={(e) => setTitle(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addList(e) } }} />
+          </label>
+          <button type="button" class="ghost" disabled={busy === "list"} onClick={(e) => addList(e)}>{t("checklist.add")}</button>
+        </div>
+      )}
+    </section>
   )
 }
 

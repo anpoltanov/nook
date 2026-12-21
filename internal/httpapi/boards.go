@@ -630,17 +630,18 @@ func columnJSON(c store.Column) columnBody {
 }
 
 type cardBody struct {
-	ID        int64     `json:"id"`
-	ListID    int64     `json:"list_id"`
-	Title     string    `json:"title"`
-	BodyMD    string    `json:"body_md"`
-	BodyHTML  string    `json:"body_html"`
-	Done      bool      `json:"done"`
-	DueOn     string    `json:"due_on"`
-	Position  string    `json:"position"`
-	Version   int64     `json:"version"`
-	CreatedBy int64     `json:"created_by"`
-	Tags      []tagBody `json:"tags"`
+	ID         int64           `json:"id"`
+	ListID     int64           `json:"list_id"`
+	Title      string          `json:"title"`
+	BodyMD     string          `json:"body_md"`
+	BodyHTML   string          `json:"body_html"`
+	Done       bool            `json:"done"`
+	DueOn      string          `json:"due_on"`
+	Position   string          `json:"position"`
+	Version    int64           `json:"version"`
+	CreatedBy  int64           `json:"created_by"`
+	Tags       []tagBody       `json:"tags"`
+	Checklists []checklistBody `json:"checklists"`
 }
 
 type tagBody struct {
@@ -662,7 +663,7 @@ func cardJSON(c store.Card, names map[string]string) cardBody {
 		ID: c.ID, ListID: c.ListID, Title: c.Title, BodyMD: c.BodyMD,
 		BodyHTML: markdown.Render(c.BodyMD, names), Done: c.Done, DueOn: c.DueOn,
 		Position: c.Position, Version: c.Version, CreatedBy: c.CreatedBy,
-		Tags: tagJSONList(c.Tags),
+		Tags: tagJSONList(c.Tags), Checklists: checklistsJSON(c.Checklists),
 	}
 }
 
