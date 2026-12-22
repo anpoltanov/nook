@@ -71,10 +71,13 @@ func AllowedTagColor(color string) bool {
 // Card is one card. DueOn is a calendar day, YYYY-MM-DD, or empty.
 // Done changes only through UpdateCard, never because the card moved.
 // Tags is empty when the card has none. It is never nil after a store read.
+// ParentID is 0 when the card is not a child. A child cannot be an epic.
 type Card struct {
 	ID         int64
 	BoardID    int64
 	ListID     int64
+	ParentID   int64
+	IsEpic     bool
 	Title      string
 	BodyMD     string
 	Done       bool
@@ -86,6 +89,61 @@ type Card struct {
 	UpdatedAt  time.Time
 	Tags       []Tag
 	Checklists []Checklist
+	Fields     []FieldValue
+	Children   []EpicChild
+	ChildDone  int
+	ChildTotal int
+	// NotifyIDs are other boards bumped by this write (a parent epic on another board).
+	NotifyIDs []int64
+}
+
+// EpicChild is a card linked to an epic. It stays on its own board.
+type EpicChild struct {
+	ID        int64
+	BoardID   int64
+	BoardName string
+	Title     string
+	Done      bool
+	Archived  bool
+}
+
+// EpicSummary is an epic the caller can see, for the parent picker.
+type EpicSummary struct {
+	ID         int64
+	BoardID    int64
+	BoardTitle string
+	Title      string
+	ChildDone  int
+	ChildTotal int
+}
+
+// FieldDef is a custom field on a board.
+type FieldDef struct {
+	ID       int64
+	BoardID  int64
+	Name     string
+	Kind     string
+	Options  []string
+	Position string
+}
+
+// FieldValue is one field on a card. Value is a JSON-decoded string, number, bool, or nil.
+type FieldValue struct {
+	FieldID int64
+	Value   any
+}
+
+// FieldKinds are the types a board may define.
+var FieldKinds = []string{"text", "number", "date", "checkbox", "select"}
+
+// AllowedFieldKind reports whether kind is one of the shipped types.
+func AllowedFieldKind(kind string) bool {
+	for _, item := range FieldKinds {
+		if item == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // Checklist is one list on a card. Items is empty when the list has none.
@@ -134,18 +192,23 @@ type BoardView struct {
 	Columns       []Column
 	ArchivedCards []Card
 	Tags          []Tag
+	Fields        []FieldDef
+	Epics         []EpicSummary
 }
 
 // NewCard is the input for CreateCard. DueOn empty means no due date.
 // The card is appended to the column.
 type NewCard struct {
-	BoardID int64
-	ListID  int64
-	Title   string
-	BodyMD  string
-	Done    bool
-	DueOn   string
-	TagIDs  []int64
+	BoardID  int64
+	ListID   int64
+	Title    string
+	BodyMD   string
+	Done     bool
+	DueOn    string
+	TagIDs   []int64
+	IsEpic   bool
+	ParentID int64
+	Fields   []FieldValue
 }
 
 // CardPatch is an explicit edit. Version is the version the caller read.
@@ -160,4 +223,12 @@ type CardPatch struct {
 	// TagsSet replaces the card's tags with TagIDs. An empty slice clears them.
 	TagsSet bool
 	TagIDs  []int64
+	// IsEpic marks or clears the epic flag. A child cannot be an epic.
+	IsEpic *bool
+	// ParentSet replaces the epic parent. ParentID 0 clears it.
+	ParentSet bool
+	ParentID  int64
+	// FieldsSet replaces the card's custom field values.
+	FieldsSet bool
+	Fields    []FieldValue
 }

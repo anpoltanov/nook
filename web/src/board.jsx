@@ -20,6 +20,8 @@ export function BoardPage({ id, user, locale, go }) {
   const [adding, setAdding] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
+  const [fieldsOpen, setFieldsOpen] = useState(false)
+  const [boardMenu, setBoardMenu] = useState(false)
   const [hits, setHits] = useState(null)
   const [boardBusy, setBoardBusy] = useState("")
   const loadGen = useRef(0)
@@ -71,16 +73,17 @@ export function BoardPage({ id, user, locale, go }) {
   }, [id])
 
   useEffect(() => {
-    if (menu == null && ask == null && !archiveOpen) return
+    if (menu == null && ask == null && !archiveOpen && !boardMenu) return
     function down(event) {
       if (event.target.closest?.(".menu-anchor, .backdrop")) return
       setMenu(null)
       setAsk(null)
       setArchiveOpen(false)
+      setBoardMenu(false)
     }
     document.addEventListener("pointerdown", down)
     return () => document.removeEventListener("pointerdown", down)
-  }, [menu, ask, archiveOpen])
+  }, [menu, ask, archiveOpen, boardMenu])
 
   useEffect(() => {
     function onKey(e) {
@@ -208,7 +211,7 @@ export function BoardPage({ id, user, locale, go }) {
 
   return (
     <main>
-      <div class="top" style={{ position: "static", border: 0, padding: "8px 4px", background: "transparent" }}>
+      <div class="top board-bar" style={{ border: 0, padding: "8px 4px", background: "transparent" }}>
         <h1 class="board-name" style={{ margin: 0 }}>{board.title}</h1>
         <input id="q" class="search" placeholder={t("board.search")} value={query} autocomplete="off" onInput={(e) => setQuery(e.currentTarget.value)} />
         <div class="who">
@@ -218,27 +221,39 @@ export function BoardPage({ id, user, locale, go }) {
             </span>
           ))}
         </div>
-        {canEdit && <button type="button" class="ghost" onClick={() => setTagsOpen(true)}>{t("tags.title")}</button>}
-        {canOwn && (
-          <>
-            <button type="button" class="ghost" disabled={boardBusy === "archive"} onClick={async () => {
-              if (boardBusy) return
-              setBoardBusy("archive")
-              const res = await api("/api/v1/boards/" + id + "/archive", { method: "POST", body: { archived: !board.archived } })
-              setBoardBusy("")
-              if (res.status === 204) load()
-            }}>{board.archived ? t("board.restore") : t("board.archive")}</button>
-            <button type="button" class="ghost" disabled={boardBusy === "delete"} onClick={async () => {
-              if (boardBusy || !window.confirm(t("boards.deleteConfirm"))) return
-              setBoardBusy("delete")
-              const res = await api("/api/v1/boards/" + id, { method: "DELETE" })
-              setBoardBusy("")
-              if (res.status === 204) go("/")
-            }}>{t("board.delete")}</button>
-          </>
-        )}
-        {(board.archived_cards || []).length > 0 && (
-          <button type="button" class="ghost" onClick={() => setArchiveOpen(true)}>{t("card.archived")} ({board.archived_cards.length})</button>
+        {(canEdit || canOwn || (board.archived_cards || []).length > 0) && (
+        <span class="menu-anchor">
+          <button type="button" class="icon" aria-label={t("board.menu")} aria-expanded={boardMenu} onClick={() => setBoardMenu((v) => !v)}>⋯</button>
+          {boardMenu && (
+            <div class="colmenu">
+              {canEdit && <button type="button" onClick={() => { setBoardMenu(false); setTagsOpen(true) }}>{t("tags.title")}</button>}
+              {canEdit && <button type="button" onClick={() => { setBoardMenu(false); setFieldsOpen(true) }}>{t("fields.title")}</button>}
+              {(board.archived_cards || []).length > 0 && (
+                <button type="button" onClick={() => { setBoardMenu(false); setArchiveOpen(true) }}>{t("card.archived")} ({board.archived_cards.length})</button>
+              )}
+              {canOwn && (
+                <button type="button" disabled={boardBusy === "archive"} onClick={async () => {
+                  if (boardBusy) return
+                  setBoardBusy("archive")
+                  const res = await api("/api/v1/boards/" + id + "/archive", { method: "POST", body: { archived: !board.archived } })
+                  setBoardBusy("")
+                  setBoardMenu(false)
+                  if (res.status === 204) load()
+                }}>{board.archived ? t("board.restore") : t("board.archive")}</button>
+              )}
+              {canOwn && (
+                <button type="button" disabled={boardBusy === "delete"} onClick={async () => {
+                  if (boardBusy || !window.confirm(t("boards.deleteConfirm"))) return
+                  setBoardBusy("delete")
+                  const res = await api("/api/v1/boards/" + id, { method: "DELETE" })
+                  setBoardBusy("")
+                  setBoardMenu(false)
+                  if (res.status === 204) go("/")
+                }}>{t("board.delete")}</button>
+              )}
+            </div>
+          )}
+        </span>
         )}
         {board.role === "owner" && <button type="button" class="ghost" onClick={() => setInvite(true)}>+</button>}
       </div>
@@ -304,6 +319,7 @@ export function BoardPage({ id, user, locale, go }) {
       )}
       {dialog && (
         <CardDialog
+          key={dialog.creating ? "new-" + dialog.list_id : dialog.id}
           card={dialog}
           lists={board.lists}
           boardId={Number(id)}
@@ -315,8 +331,11 @@ export function BoardPage({ id, user, locale, go }) {
           owner={board.role === "owner"}
           boardVersion={board.version}
           tags={board.tags || []}
+          fieldDefs={board.fields || []}
+          epics={board.epics || []}
           onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); load() }}
+          onOpenChild={(card) => setDialog(card)}
           onConflict={() => { load() }}
         />
       )}
@@ -339,6 +358,7 @@ export function BoardPage({ id, user, locale, go }) {
         </div>
       )}
       {tagsOpen && <TagsDialog boardId={Number(id)} tags={board.tags || []} onClose={() => setTagsOpen(false)} onChanged={load} />}
+      {fieldsOpen && <FieldsDialog boardId={Number(id)} fields={board.fields || []} onClose={() => setFieldsOpen(false)} onChanged={load} />}
       {invite && <Invite boardId={Number(id)} onClose={() => setInvite(false)} onSaved={() => { setInvite(false); load() }} />}
     </main>
   )
@@ -359,6 +379,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
         <span>{card.title}</span>
       </h3>
       <TagPills tags={card.tags} />
+      {card.is_epic && <span class="epic-mark">{t("epic.mark")} {card.child_total ? t("epic.count").replace("{done}", String(card.child_done || 0)).replace("{total}", String(card.child_total)) : ""}</span>}
       <ChecklistCount lists={card.checklists} />
       {(card.due_on || state === "over") && (
         <footer>
@@ -370,7 +391,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
   )
 }
 
-function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComment, userId, owner, boardVersion, tags, onClose, onSaved, onConflict }) {
+function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComment, userId, owner, boardVersion, tags, fieldDefs, epics, onClose, onSaved, onOpenChild, onConflict }) {
   const ref = useRef(null)
   const previewGen = useRef(0)
   const [title, setTitle] = useState(card.title || "")
@@ -385,6 +406,10 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
   const [tagIDs, setTagIDs] = useState((card.tags || []).map((tag) => tag.id))
+  const [isEpic, setIsEpic] = useState(!!card.is_epic)
+  const [parentId, setParentId] = useState(card.parent_id || "")
+  const [fieldVals, setFieldVals] = useState(valuesFrom(card.fields))
+  const [cardMenu, setCardMenu] = useState(false)
   const liveTagIDs = (tags || []).map((tag) => tag.id)
   useEffect(() => {
     const live = new Set(liveTagIDs)
@@ -428,11 +453,13 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
     setError("")
     const live = new Set((tags || []).map((tag) => tag.id))
     const chosen = tagIDs.filter((id) => live.has(id))
+    const fields = (fieldDefs || []).map((def) => ({ field_id: def.id, value: fieldValue(def, fieldVals[def.id]) }))
+    const parent = isEpic ? null : (parentId ? Number(parentId) : null)
     try {
       if (card.creating) {
         const res = await api("/api/v1/boards/" + boardId + "/cards", {
           method: "POST",
-          body: { list_id: listId, title, body_md: body, done, due_on: due, tag_ids: chosen },
+          body: { list_id: listId, title, body_md: body, done, due_on: due, tag_ids: chosen, is_epic: isEpic, parent_id: parent, fields },
         })
         if (res.status === 201) onSaved()
         else setError(t("error.validation"))
@@ -440,7 +467,7 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
       }
       const res = await api("/api/v1/cards/" + card.id, {
         method: "PATCH",
-        body: { title, body_md: body, done, due_on: due || null, version, tag_ids: chosen },
+        body: { title, body_md: body, done, due_on: due || null, version, tag_ids: chosen, is_epic: isEpic, parent_id: parent, fields },
       })
       if (res.status === 409) { onConflict(); onClose(); return }
       if (res.status !== 200) { setError(t("error.validation")); return }
@@ -480,12 +507,27 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
       <form class="panel" role="dialog" aria-modal="true" aria-labelledby="card-title" ref={ref} onSubmit={save}>
         <div class="panel-h">
           <input id="card-title" class="title-input" value={title} disabled={!canEdit} aria-label={t("card.title")} onInput={(e) => setTitle(e.currentTarget.value)} />
+          {!card.creating && (canEdit || canDelete) && (
+            <span class="menu-anchor">
+              <button type="button" class="icon" aria-label={t("card.menu")} aria-expanded={cardMenu} onClick={() => setCardMenu((v) => !v)}>⋯</button>
+              {cardMenu && (
+                <div class="colmenu">
+                  {(canEdit || canDelete) && (
+                    <button type="button" disabled={saving} onClick={() => { setCardMenu(false); archiveCard() }}>{card.archived ? t("card.restore") : t("card.archive")}</button>
+                  )}
+                  {canDelete && (
+                    <button type="button" disabled={saving} onClick={() => { setCardMenu(false); deleteCard() }}>{t("card.delete")}</button>
+                  )}
+                </div>
+              )}
+            </span>
+          )}
           <button type="button" class="x" aria-label={t("card.close")} onClick={onClose}>×</button>
         </div>
         {(tags.length > 0 || (card.tags || []).length > 0) && (
           <div class="tags" aria-label={t("card.tags")}>
             {(canEdit ? tags : (card.tags || [])).map((tag) => canEdit ? (
-              <button type="button" class="pill" key={tag.id} style={{ background: tag.color }} aria-pressed={tagIDs.includes(tag.id)} onClick={() => setTagIDs((list) => list.includes(tag.id) ? list.filter((id) => id !== tag.id) : [...list, tag.id])}>{tag.name}</button>
+              <button type="button" class="pill" key={tag.id} style={{ "--pill": tag.color }} aria-pressed={tagIDs.includes(tag.id)} onClick={() => setTagIDs((list) => list.includes(tag.id) ? list.filter((id) => id !== tag.id) : [...list, tag.id])}>{tag.name}</button>
             ) : (
               <span class="pill" key={tag.id} style={{ background: tag.color }}>{tag.name}</span>
             ))}
@@ -495,7 +537,38 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
           <label>{t("card.move")}<select value={listId} disabled={!canEdit} onChange={(e) => setListId(Number(e.currentTarget.value))}>{lists.map((list) => <option value={list.id} key={list.id}>{list.title}</option>)}</select></label>
           <label>{t("card.due")}<input type="date" value={due} disabled={!canEdit} onInput={(e) => setDue(e.currentTarget.value)} /></label>
           <label class="check"><input type="checkbox" checked={done} disabled={!canEdit} onChange={(e) => setDone(e.currentTarget.checked)} /> {t("card.done")}</label>
+          {canEdit && !parentId && (
+            <label class="check"><input type="checkbox" checked={isEpic} onChange={(e) => { setIsEpic(e.currentTarget.checked); if (e.currentTarget.checked) setParentId("") }} /> {t("epic.mark")}</label>
+          )}
+          {canEdit && !isEpic && (epics || []).filter((epic) => epic.id !== card.id).length > 0 && (
+            <label>{t("epic.parent")}
+              <select value={parentId} onChange={(e) => setParentId(e.currentTarget.value)}>
+                <option value="">{t("epic.none")}</option>
+                {(epics || []).filter((epic) => epic.id !== card.id).map((epic) => (
+                  <option value={epic.id} key={epic.id}>{epic.title}{epic.board_id !== boardId ? " · " + epic.board_title : ""}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
+        {(fieldDefs || []).length > 0 && (
+          <div class="card-fields">
+            {(fieldDefs || []).map((def) => (
+              <FieldInput key={def.id} def={def} value={fieldVals[def.id]} disabled={!canEdit} onChange={(value) => setFieldVals((cur) => ({ ...cur, [def.id]: value }))} />
+            ))}
+          </div>
+        )}
+        {isEpic && (card.children || []).length > 0 && (
+          <section class="epic-kids" aria-label={t("epic.children")}>
+            <h3>{t("epic.children")} ({t("epic.count").replace("{done}", String(card.child_done || 0)).replace("{total}", String(card.child_total || 0))})</h3>
+            {(card.children || []).map((kid) => (
+              <button type="button" class="ghost" key={kid.id} onClick={() => {
+                const found = lists.flatMap((list) => list.cards || []).find((item) => item.id === kid.id)
+                if (found) onOpenChild(found)
+              }}>{kid.done ? "✓ " : ""}{kid.title}</button>
+            ))}
+          </section>
+        )}
         <div class="md-bar">
           <h3>{t("card.description")}</h3>
           <span class="grow" />
@@ -521,17 +594,11 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
           <Comments cardId={card.id} canComment={canComment} userId={userId} owner={owner} version={boardVersion} />
         )}
         {error && <p class="error">{error}</p>}
-        {(canEdit || canDelete) && (
+        {canEdit && (
           <div class="dialog-actions">
-            {!card.creating && (canEdit || canDelete) && (
-              <button type="button" class="ghost" disabled={saving} onClick={archiveCard}>{card.archived ? t("card.restore") : t("card.archive")}</button>
-            )}
-            {!card.creating && canDelete && (
-              <button type="button" class="ghost" disabled={saving} onClick={deleteCard}>{t("card.delete")}</button>
-            )}
             <span class="grow" />
-            {canEdit && <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>}
-            {canEdit && <button class="primary" type="submit" disabled={saving}>{t("card.save")}</button>}
+            <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>
+            <button class="primary" type="submit" disabled={saving}>{t("card.save")}</button>
           </div>
         )}
       </form>
@@ -628,8 +695,14 @@ function ChecklistCount({ lists }) {
 function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
   const [lists, setLists] = useState(initial)
   const [title, setTitle] = useState("")
+  const [addingList, setAddingList] = useState(false)
+  const [addingItem, setAddingItem] = useState(null)
   const [itemTitle, setItemTitle] = useState({})
   const [busy, setBusy] = useState("")
+  const listField = useRef(null)
+  const itemField = useRef(null)
+  useEffect(() => { if (addingList) listField.current?.focus() }, [addingList])
+  useEffect(() => { if (addingItem != null) itemField.current?.focus() }, [addingItem])
   function refresh(next) {
     setLists(next)
     onChanged()
@@ -642,6 +715,7 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
     setBusy("")
     if (res.status === 201) {
       setTitle("")
+      setAddingList(false)
       refresh([...lists, res.data])
     }
   }
@@ -669,6 +743,7 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
     setBusy("")
     if (res.status === 201) {
       setItemTitle({ ...itemTitle, [list.id]: "" })
+      setAddingItem(null)
       refresh(lists.map((item) => item.id === list.id ? { ...item, items: [...(item.items || []), res.data] } : item))
     }
   }
@@ -690,8 +765,7 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
   }
   return (
     <section class="checks" aria-label={t("checklist.title")}>
-      <h3>{t("checklist.title")}</h3>
-      {lists.length === 0 && <p class="note">{t("checklist.empty")}</p>}
+      {lists.length > 0 && <h3>{t("checklist.title")}</h3>}
       {lists.map((list) => (
         <div class="check-list" key={list.id}>
           {canEdit
@@ -703,27 +777,33 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
                 <input type="checkbox" checked={!!item.done} disabled={!canTick || busy === "tick-" + item.id} onChange={(e) => tick(list, item, e.currentTarget.checked)} />
                 <span>{item.title}</span>
               </label>
-              {canEdit && <button type="button" class="ghost" disabled={busy === "drop-" + item.id} onClick={() => removeItem(list, item)}>{t("checklist.deleteItem")}</button>}
+              {canEdit && (
+                <button type="button" class="trash" disabled={busy === "drop-" + item.id} aria-label={t("checklist.deleteItem")} title={t("checklist.deleteItem")} onClick={() => removeItem(list, item)}>
+                  <TrashIcon />
+                </button>
+              )}
             </div>
           ))}
-          {canEdit && (
+          {canEdit && addingItem === list.id && (
             <div class="check-add">
-              <label class="field"><span>{t("checklist.item")}</span>
-                <input value={itemTitle[list.id] || ""} aria-label={t("checklist.addItem")} onInput={(e) => setItemTitle({ ...itemTitle, [list.id]: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addItem(list, e) } }} />
-              </label>
-              <button type="button" class="ghost" disabled={busy === "item-" + list.id} onClick={(e) => addItem(list, e)}>{t("checklist.addItem")}</button>
+              <input ref={itemField} value={itemTitle[list.id] || ""} aria-label={t("checklist.item")} placeholder={t("checklist.item")} onInput={(e) => setItemTitle({ ...itemTitle, [list.id]: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addItem(list, e) } if (e.key === "Escape") setAddingItem(null) }} />
+              <button type="button" class="ghost" disabled={busy === "item-" + list.id} onClick={(e) => addItem(list, e)}>{t("common.save")}</button>
             </div>
+          )}
+          {canEdit && addingItem !== list.id && (
+            <button type="button" class="ghost" onClick={() => setAddingItem(list.id)}>{t("checklist.addItem")}</button>
           )}
           {canEdit && <button type="button" class="ghost" disabled={busy === "delete-" + list.id} onClick={() => removeList(list)}>{t("checklist.delete")}</button>}
         </div>
       ))}
-      {canEdit && (
+      {canEdit && addingList && (
         <div class="check-add">
-          <label class="field"><span>{t("checklist.name")}</span>
-            <input value={title} aria-label={t("checklist.name")} onInput={(e) => setTitle(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addList(e) } }} />
-          </label>
-          <button type="button" class="ghost" disabled={busy === "list"} onClick={(e) => addList(e)}>{t("checklist.add")}</button>
+          <input ref={listField} value={title} aria-label={t("checklist.name")} placeholder={t("checklist.name")} onInput={(e) => setTitle(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addList(e) } if (e.key === "Escape") setAddingList(false) }} />
+          <button type="button" class="ghost" disabled={busy === "list"} onClick={(e) => addList(e)}>{t("common.save")}</button>
         </div>
+      )}
+      {canEdit && !addingList && (
+        <button type="button" class="ghost" onClick={() => setAddingList(true)}>{t("checklist.add")}</button>
       )}
     </section>
   )
@@ -822,29 +902,17 @@ function TagPills({ tags }) {
 function TagsDialog({ boardId, tags, onClose, onChanged }) {
   const [name, setName] = useState("")
   const [color, setColor] = useState(TAG_COLORS[0])
+  const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState("")
+  const nameField = useRef(null)
+  useEffect(() => { if (adding) nameField.current?.focus() }, [adding])
   async function create(e) {
     e.preventDefault()
     if (busy) return
     setBusy("create")
     const res = await api("/api/v1/boards/" + boardId + "/tags", { method: "POST", body: { name, color } })
     setBusy("")
-    if (res.status === 201) { setName(""); onChanged() }
-  }
-  async function rename(tag, next) {
-    const trimmed = next.trim()
-    if (!trimmed || trimmed === tag.name || busy) return
-    setBusy("name-" + tag.id)
-    const res = await api("/api/v1/tags/" + tag.id, { method: "PATCH", body: { name: trimmed } })
-    setBusy("")
-    if (res.status === 200) onChanged()
-  }
-  async function recolor(tag, next) {
-    if (next === tag.color || busy) return
-    setBusy("color-" + tag.id)
-    const res = await api("/api/v1/tags/" + tag.id, { method: "PATCH", body: { color: next } })
-    setBusy("")
-    if (res.status === 200) onChanged()
+    if (res.status === 201) { setName(""); setAdding(false); onChanged() }
   }
   async function remove(tag) {
     if (busy || !window.confirm(t("tags.deleteConfirm"))) return
@@ -862,35 +930,200 @@ function TagsDialog({ boardId, tags, onClose, onChanged }) {
         </div>
         {tags.length === 0 && <p class="note">{t("tags.empty")}</p>}
         {tags.map((tag) => (
-          <div class="tag-row cardish" key={tag.id + ":" + tag.name + ":" + tag.color}>
-            <label class="field"><span>{t("tags.name")}</span>
-              <input defaultValue={tag.name} aria-label={tag.name} disabled={busy === "name-" + tag.id} onBlur={(e) => rename(tag, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur() }} />
-            </label>
-            <div class="swatches" role="group" aria-label={t("tags.color")}>
-              {TAG_COLORS.map((swatch) => (
-                <button type="button" class="swatch" key={swatch} style={{ background: swatch }} aria-label={swatch} aria-pressed={tag.color === swatch} disabled={busy === "color-" + tag.id} onClick={() => recolor(tag, swatch)} />
-              ))}
-            </div>
-            <div class="dialog-actions">
-              <span class="pill" style={{ background: tag.color }}>{tag.name}</span>
-              <button type="button" class="ghost" disabled={busy === "delete-" + tag.id} onClick={() => remove(tag)}>{t("tags.delete")}</button>
-            </div>
-          </div>
+          <TagRow key={tag.id} tag={tag} busy={busy} onSave={async (next) => {
+            const patch = {}
+            if (next.name !== tag.name) patch.name = next.name
+            if (next.color !== tag.color) patch.color = next.color
+            if (!Object.keys(patch).length) return
+            setBusy("save-" + tag.id)
+            const res = await api("/api/v1/tags/" + tag.id, { method: "PATCH", body: patch })
+            setBusy("")
+            if (res.status === 200) onChanged()
+          }} onRemove={() => remove(tag)} />
         ))}
-        <form class="sec" onSubmit={create}>
-          <h2>{t("tags.create")}</h2>
-          <label class="field"><span>{t("tags.name")}</span><input value={name} onInput={(e) => setName(e.currentTarget.value)} /></label>
-          <div class="swatches" role="group" aria-label={t("tags.color")}>
-            {TAG_COLORS.map((swatch) => (
-              <button type="button" class="swatch" key={swatch} style={{ background: swatch }} aria-label={swatch} aria-pressed={color === swatch} onClick={() => setColor(swatch)} />
-            ))}
-          </div>
-          <div class="dialog-actions">
-            <button class="primary" type="submit" disabled={busy === "create"}>{t("tags.create")}</button>
-          </div>
-        </form>
+        {adding
+          ? (
+            <form class="sec" onSubmit={create}>
+              <label class="field"><span>{t("tags.name")}</span><input ref={nameField} value={name} onInput={(e) => setName(e.currentTarget.value)} /></label>
+              <div class="swatches" role="group" aria-label={t("tags.color")}>
+                {TAG_COLORS.map((swatch) => (
+                  <button type="button" class="swatch" key={swatch} style={{ background: swatch }} aria-label={swatch} aria-pressed={color === swatch} onClick={() => setColor(swatch)} />
+                ))}
+              </div>
+              <div class="dialog-actions">
+                <button type="button" class="ghost" onClick={() => setAdding(false)}>{t("common.cancel")}</button>
+                <button class="primary" type="submit" disabled={busy === "create"}>{t("tags.add")}</button>
+              </div>
+            </form>
+          )
+          : <button type="button" class="ghost sec" onClick={() => setAdding(true)}>{t("tags.add")}</button>}
       </div>
     </div>
+  )
+}
+
+function TagRow({ tag, busy, onSave, onRemove }) {
+  const [name, setName] = useState(tag.name)
+  const [color, setColor] = useState(tag.color)
+  const dirty = name.trim() !== tag.name || color !== tag.color
+  return (
+    <div class="tag-row cardish">
+      <span class="pill" style={{ background: color }}>{name || tag.name}</span>
+      <input value={name} aria-label={t("tags.name")} disabled={busy === "save-" + tag.id} onInput={(e) => setName(e.currentTarget.value)} />
+      <div class="swatches" role="group" aria-label={t("tags.color")}>
+        {TAG_COLORS.map((swatch) => (
+          <button type="button" class="swatch" key={swatch} style={{ background: swatch }} aria-label={swatch} aria-pressed={color === swatch} onClick={() => setColor(swatch)} />
+        ))}
+      </div>
+      <div class="dialog-actions">
+        {dirty && <button type="button" class="primary" disabled={busy === "save-" + tag.id} onClick={() => onSave({ name: name.trim(), color })}>{t("common.save")}</button>}
+        <button type="button" class="trash" disabled={busy === "delete-" + tag.id} aria-label={t("tags.delete")} title={t("tags.delete")} onClick={onRemove}><TrashIcon /></button>
+      </div>
+    </div>
+  )
+}
+
+function FieldsDialog({ boardId, fields, onClose, onChanged }) {
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState("")
+  const [kind, setKind] = useState("text")
+  const [options, setOptions] = useState("")
+  const [busy, setBusy] = useState("")
+  const nameField = useRef(null)
+  useEffect(() => { if (adding) nameField.current?.focus() }, [adding])
+  async function create(e) {
+    e.preventDefault()
+    if (busy) return
+    setBusy("create")
+    const body = { name, kind }
+    if (kind === "select") body.options = options.split("\n").map((line) => line.trim()).filter(Boolean)
+    const res = await api("/api/v1/boards/" + boardId + "/fields", { method: "POST", body })
+    setBusy("")
+    if (res.status === 201) { setName(""); setOptions(""); setAdding(false); onChanged() }
+  }
+  async function save(def, next) {
+    if (busy) return
+    setBusy("save-" + def.id)
+    const res = await api("/api/v1/fields/" + def.id, { method: "PATCH", body: next })
+    setBusy("")
+    if (res.status === 200) onChanged()
+  }
+  async function remove(def) {
+    if (busy || !window.confirm(t("fields.deleteConfirm"))) return
+    setBusy("delete-" + def.id)
+    const res = await api("/api/v1/fields/" + def.id, { method: "DELETE" })
+    setBusy("")
+    if (res.status === 204) onChanged()
+  }
+  return (
+    <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div class="panel" role="dialog" aria-modal="true" aria-labelledby="fields-title">
+        <div class="panel-h">
+          <h2 id="fields-title">{t("fields.title")}</h2>
+          <button type="button" class="x" aria-label={t("common.close")} onClick={onClose}>×</button>
+        </div>
+        {fields.length === 0 && <p class="note">{t("fields.empty")}</p>}
+        {fields.map((def) => (
+          <FieldRow key={def.id} def={def} busy={busy} onSave={(next) => save(def, next)} onRemove={() => remove(def)} />
+        ))}
+        {adding
+          ? (
+            <form class="sec" onSubmit={create}>
+              <label class="field"><span>{t("fields.name")}</span><input ref={nameField} value={name} onInput={(e) => setName(e.currentTarget.value)} /></label>
+              <label class="field"><span>{t("fields.kind")}</span>
+                <select value={kind} onChange={(e) => setKind(e.currentTarget.value)}>
+                  {["text", "number", "date", "checkbox", "select"].map((id) => <option value={id} key={id}>{t("fields.kind." + id)}</option>)}
+                </select>
+              </label>
+              {kind === "select" && (
+                <label class="field"><span>{t("fields.optionsHint")}</span>
+                  <textarea value={options} onInput={(e) => setOptions(e.currentTarget.value)} />
+                </label>
+              )}
+              <div class="dialog-actions">
+                <button type="button" class="ghost" onClick={() => setAdding(false)}>{t("common.cancel")}</button>
+                <button class="primary" type="submit" disabled={busy === "create"}>{t("fields.add")}</button>
+              </div>
+            </form>
+          )
+          : <button type="button" class="ghost sec" onClick={() => setAdding(true)}>{t("fields.add")}</button>}
+      </div>
+    </div>
+  )
+}
+
+function FieldRow({ def, busy, onSave, onRemove }) {
+  const [name, setName] = useState(def.name)
+  const [options, setOptions] = useState((def.options || []).join("\n"))
+  const dirty = name.trim() !== def.name || (def.kind === "select" && options !== (def.options || []).join("\n"))
+  return (
+    <div class="tag-row cardish">
+      <b>{t("fields.kind." + def.kind)}</b>
+      <input value={name} aria-label={t("fields.name")} onInput={(e) => setName(e.currentTarget.value)} />
+      {def.kind === "select" && (
+        <textarea value={options} aria-label={t("fields.options")} onInput={(e) => setOptions(e.currentTarget.value)} />
+      )}
+      <div class="dialog-actions">
+        {dirty && <button type="button" class="primary" disabled={busy === "save-" + def.id} onClick={() => {
+          const next = { name: name.trim() }
+          if (def.kind === "select") next.options = options.split("\n").map((line) => line.trim()).filter(Boolean)
+          onSave(next)
+        }}>{t("common.save")}</button>}
+        <button type="button" class="trash" disabled={busy === "delete-" + def.id} aria-label={t("fields.delete")} title={t("fields.delete")} onClick={onRemove}><TrashIcon /></button>
+      </div>
+    </div>
+  )
+}
+
+function FieldInput({ def, value, disabled, onChange }) {
+  if (def.kind === "checkbox") {
+    return (
+      <label class="check">
+        <input type="checkbox" checked={!!value} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} />
+        {def.name}
+      </label>
+    )
+  }
+  if (def.kind === "select") {
+    return (
+      <label class="field"><span>{def.name}</span>
+        <select value={value || ""} disabled={disabled} onChange={(e) => onChange(e.currentTarget.value)}>
+          <option value=""></option>
+          {(def.options || []).map((opt) => <option value={opt} key={opt}>{opt}</option>)}
+        </select>
+      </label>
+    )
+  }
+  const type = def.kind === "number" ? "number" : def.kind === "date" ? "date" : "text"
+  return (
+    <label class="field"><span>{def.name}</span>
+      <input type={type} value={value ?? ""} disabled={disabled} onInput={(e) => onChange(e.currentTarget.value)} />
+    </label>
+  )
+}
+
+function valuesFrom(fields) {
+  const out = {}
+  for (const item of fields || []) out[item.field_id] = item.value
+  return out
+}
+
+function fieldValue(def, value) {
+  if (def.kind === "checkbox") return !!value
+  if (def.kind === "number") {
+    if (value === "" || value == null) return null
+    const n = Number(value)
+    return Number.isFinite(n) ? n : null
+  }
+  if (value === "" || value == null) return null
+  return value
+}
+
+function TrashIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path fill="currentColor" d="M6 2h4l.5 1H14v1.5H2V3h3.5L6 2zm1 4v6h1V6H7zm3 0v6h1V6h-1zM5 6v6h1V6H5zM3.5 13.5A1.5 1.5 0 0 0 5 15h6a1.5 1.5 0 0 0 1.5-1.5V5h-9v8.5z" />
+    </svg>
   )
 }
 

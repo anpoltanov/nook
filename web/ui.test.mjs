@@ -56,6 +56,20 @@ test("adding a person is a dialog, not an inline form", () => {
   assert.doesNotMatch(people, /<form class="sec"/)
 })
 
+test("add checklist is a button until the name field opens", () => {
+  const jsx = readFileSync(new URL("./src/board.jsx", import.meta.url), "utf8")
+  const block = jsx.slice(jsx.indexOf("function Checklists"), jsx.indexOf("function commentTime"))
+  assert.match(block, /addingList/)
+  assert.match(block, /checklist\.add/)
+  assert.doesNotMatch(block, /<label class="field"><span>\{t\("checklist\.name"\)\}/)
+})
+
+test("selected tags use the same-size filled versus outline state", () => {
+  const css = readFileSync(new URL("./src/styles.css", import.meta.url), "utf8")
+  assert.match(css, /button\.pill\s*\{[^}]*border-color:\s*var\(--pill/)
+  assert.match(css, /button\.pill\[aria-pressed="true"\]\s*\{[^}]*background:\s*var\(--pill/)
+})
+
 test("column titles are ink, not the muted header color", () => {
   const css = readFileSync(new URL("./src/styles.css", import.meta.url), "utf8")
   const block = css.match(/\.col-title\s*\{[^}]+\}/)
