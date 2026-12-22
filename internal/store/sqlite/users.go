@@ -247,6 +247,9 @@ func (db *DB) DeleteUser(ctx context.Context, actor store.Actor, id int64) error
 		if _, err := tx.ExecContext(ctx, `UPDATE cards SET created_by = ? WHERE created_by = ?`, keeper, id); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `UPDATE comments SET user_id = ? WHERE user_id = ?`, keeper, id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE audit SET user_id = ? WHERE user_id = ?`, keeper, id); err != nil {
 			return err
 		}

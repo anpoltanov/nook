@@ -60,7 +60,12 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		_ = sqlDB.Close()
 		return nil, err
 	}
-	return &DB{sql: sqlDB}, nil
+	db := &DB{sql: sqlDB}
+	if err := db.rebuildSearch(ctx); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+	return db, nil
 }
 
 func dsn(path string) string {

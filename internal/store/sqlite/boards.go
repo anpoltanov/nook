@@ -442,6 +442,9 @@ func (db *DB) CreateCard(ctx context.Context, actor store.Actor, in store.NewCar
 		if err != nil {
 			return err
 		}
+		if err := indexCard(ctx, tx, card.ID); err != nil {
+			return err
+		}
 		card.Checklists = []store.Checklist{}
 		version, err = bumpBoard(ctx, tx, in.BoardID)
 		if err != nil {
@@ -509,6 +512,9 @@ func (db *DB) UpdateCard(ctx context.Context, actor store.Actor, cardID int64, p
 		}
 		card.Checklists, err = checklistsForCard(ctx, tx, cardID)
 		if err != nil {
+			return err
+		}
+		if err := indexCard(ctx, tx, cardID); err != nil {
 			return err
 		}
 		version, err = bumpBoard(ctx, tx, boardID)
@@ -986,6 +992,9 @@ func (db *DB) DeleteCard(ctx context.Context, actor store.Actor, cardID int64) (
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM cards WHERE id = ?`, cardID); err != nil {
+			return err
+		}
+		if err := indexCard(ctx, tx, cardID); err != nil {
 			return err
 		}
 		version, err = bumpBoard(ctx, tx, card.BoardID)

@@ -48,14 +48,14 @@ type Tag struct {
 // TagPalette is the only set of fills a tag may use. Each is light enough
 // that dark text stays readable, including on a dark board.
 var TagPalette = []string{
-	"#e4e1f8",
-	"#f8e3df",
-	"#d9f0e4",
-	"#f8efd2",
-	"#d9e7f8",
-	"#f6e1ef",
-	"#d7f1ee",
-	"#f4e6d2",
+	"#c4b5fd",
+	"#f5b5a8",
+	"#9ed9b4",
+	"#efd27a",
+	"#9ec9f2",
+	"#efb3dc",
+	"#8fd9d2",
+	"#f0c48a",
 }
 
 // AllowedTagColor reports whether color is one of the pastel fills.
@@ -96,6 +96,21 @@ type Checklist struct {
 	Title    string
 	Position string
 	Items    []ChecklistItem
+}
+
+// Comment is one note on a card. Body is the Markdown the author typed.
+// ExternalRef is empty until an import copies a comment. The text is stored as written.
+type Comment struct {
+	ID          int64
+	CardID      int64
+	BoardID     int64
+	UserID      int64
+	Username    string
+	DisplayName string
+	Body        string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ExternalRef string
 }
 
 // ChecklistItem is one line. Done is independent of the card's done flag.

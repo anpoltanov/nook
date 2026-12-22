@@ -170,6 +170,13 @@ button.pill[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px #1c1e27; }
 .swatch { width: 22px; height: 22px; border: 0; border-radius: 6px; padding: 0; }
 .swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #1c1e27; }
 .tag-row { display: grid; gap: 8px; margin-top: 8px; }
+.comments { margin-top: 16px; display: grid; gap: 10px; }
+.comment { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
+.comment header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.comment header b { font-size: 13px; }
+.comment header time { color: var(--muted); font-size: 12px; }
+.comment .md-preview { margin-top: 6px; }
+.comment textarea { width: 100%; min-height: 72px; }
 .check-count { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .checks { margin-top: 16px; display: grid; gap: 10px; }
 .check-list { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
