@@ -140,6 +140,9 @@ func (db *DB) LoadBoard(ctx context.Context, boardID, userID int64) (store.Board
 	if err := attachChildren(ctx, db.sql, view.Columns, view.ArchivedCards); err != nil {
 		return store.BoardView{}, err
 	}
+	if err := attachAssignees(ctx, db.sql, boardID, view.Columns, view.ArchivedCards); err != nil {
+		return store.BoardView{}, err
+	}
 	return view, nil
 }
 
@@ -466,6 +469,11 @@ func (db *DB) CreateCard(ctx context.Context, actor store.Actor, in store.NewCar
 				return err
 			}
 		}
+		if len(in.AssigneeIDs) > 0 {
+			if err := replaceCardAssignees(ctx, tx, in.BoardID, card.ID, in.AssigneeIDs); err != nil {
+				return err
+			}
+		}
 		if len(in.Fields) > 0 {
 			if err := replaceFieldValues(ctx, tx, in.BoardID, card.ID, in.Fields); err != nil {
 				return err
@@ -512,6 +520,11 @@ func (db *DB) UpdateCard(ctx context.Context, actor store.Actor, cardID int64, p
 		}
 		if patch.TagsSet {
 			if err := replaceCardTags(ctx, tx, boardID, cardID, patch.TagIDs); err != nil {
+				return err
+			}
+		}
+		if patch.AssigneesSet {
+			if err := replaceCardAssignees(ctx, tx, boardID, cardID, patch.AssigneeIDs); err != nil {
 				return err
 			}
 		}
@@ -1173,6 +1186,10 @@ func loadCardRow(ctx context.Context, tx *sql.Tx, cardID int64) (store.Card, err
 func hydrateCard(ctx context.Context, q queryer, card *store.Card) error {
 	var err error
 	card.Tags, err = tagsForCard(ctx, q, card.ID)
+	if err != nil {
+		return err
+	}
+	card.Assignees, err = assigneesForCard(ctx, q, card.ID)
 	if err != nil {
 		return err
 	}

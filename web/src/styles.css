@@ -50,7 +50,7 @@ button { cursor: pointer; }
 }
 
 .top {
-  position: sticky; top: 0; z-index: 5;
+  position: sticky; top: 0; z-index: 40; overflow: visible;
   display: flex; align-items: center; gap: 16px;
   padding: 12px 22px;
   background: var(--bar);
@@ -86,7 +86,7 @@ html[data-theme="dark"] .primary { color: #16161f; }
 .who .av:first-child { margin-left: 0; }
 .menu-wrap { position: relative; margin-left: 8px; }
 .menu {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 8;
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 50;
   min-width: 180px; padding: 6px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 12px 32px rgba(16, 18, 28, .12);
@@ -106,7 +106,14 @@ main { padding: 8px 18px 28px; }
 .col-tools { display: flex; align-items: center; gap: 2px; }
 .icon { border: 0; background: transparent; color: var(--muted); border-radius: 6px; padding: 0 5px; line-height: 1.2; min-width: 28px; min-height: 28px; }
 .menu-anchor { position: relative; }
-.board-bar { position: relative; z-index: 12; }
+.board-bar {
+  display: flex; align-items: center; gap: 10px;
+  position: relative; z-index: 4;
+  padding: 8px 4px; margin: 0 0 4px; min-width: 0;
+}
+.board-heading { display: flex; align-items: center; gap: 2px; min-width: 0; flex: none; }
+.board-heading .board-name { margin: 0; }
+.board-heading .colmenu { right: auto; left: 0; }
 .colmenu, .colask {
   position: absolute; z-index: 20; right: 0; top: calc(100% + 4px);
   min-width: 220px; padding: 6px;
@@ -179,11 +186,16 @@ button.pill[aria-pressed="true"] {
 .tag-row { display: grid; gap: 8px; margin-top: 8px; }
 .comments { margin-top: 16px; display: grid; gap: 10px; }
 .comment { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
-.comment header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.comment header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .comment header b { font-size: 13px; }
 .comment header time { color: var(--muted); font-size: 12px; }
+.comment-tools { display: flex; gap: 2px; flex: none; }
+.comment-tools .ghost { padding: 4px 6px; font-size: 12px; }
 .comment .md-preview { margin-top: 6px; }
 .comment textarea { width: 100%; min-height: 72px; }
+.card-who { margin-top: 6px; }
+.card-who .av { width: 22px; height: 22px; font-size: 10px; }
+button.pill.person { --pill: var(--accent); }
 .check-count { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .checks { margin-top: 16px; display: grid; gap: 10px; }
 .check-list { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
@@ -203,7 +215,8 @@ button.pill[aria-pressed="true"] {
 .epic-kids h3 { margin: 0; font-size: 12px; font-weight: 650; color: var(--muted); }
 .epic-kids button { text-align: left; }
 .card-fields { margin-top: 12px; display: grid; gap: 8px; }
-.check-add { display: grid; gap: 8px; margin-top: 8px; }
+.check-add, .comment-add { display: grid; gap: 8px; margin-top: 8px; }
+.check-add .dialog-actions, .comment-add .dialog-actions, .comment-tools .dialog-actions { margin-top: 0; }
 .card footer { display: flex; align-items: center; gap: 8px; margin-top: 9px; min-height: 18px; }
 .due { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .due.over { color: var(--over); font-weight: 600; }

@@ -182,7 +182,7 @@ type Store interface {
 	// DeleteChecklistItem removes an item. A token may not.
 	DeleteChecklistItem(ctx context.Context, actor Actor, itemID int64) (boardID, version int64, err error)
 
-	// ListComments returns the comments on a card, oldest first. Any member may read them.
+	// ListComments returns the comments on a card, newest first. Any member may read them.
 	ListComments(ctx context.Context, userID, cardID int64) ([]Comment, error)
 	// CreateComment adds a comment. Commenters, editors, and owners may do it, including with a token.
 	CreateComment(ctx context.Context, actor Actor, cardID int64, body string) (Comment, int64, error)

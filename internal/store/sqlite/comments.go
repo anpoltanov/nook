@@ -26,7 +26,7 @@ func (db *DB) ListComments(ctx context.Context, userID, cardID int64) ([]store.C
 			FROM comments c
 			JOIN users u ON u.id = c.user_id
 			WHERE c.card_id = ?
-			ORDER BY c.id`, cardID)
+			ORDER BY c.id DESC`, cardID)
 		if err != nil {
 			return err
 		}
