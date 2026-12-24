@@ -207,6 +207,8 @@ export function Profile({ user, onUser, locale }) {
   const [fresh, setFresh] = useState("")
   const [busy, setBusy] = useState("")
   const [tokensReady, setTokensReady] = useState(false)
+  const [passwordOpen, setPasswordOpen] = useState(false)
+  const [tokenOpen, setTokenOpen] = useState(false)
   useEffect(() => {
     let stop = false
     setTokensReady(false)
@@ -238,7 +240,7 @@ export function Profile({ user, onUser, locale }) {
     setBusy("password")
     const res = await api("/api/v1/me/password", { method: "POST", body: { current_password: current, new_password: next } })
     setBusy("")
-    if (res.status === 204) { setMessage(t("profile.passwordChanged")); notify(t("profile.passwordChanged")); setCurrent(""); setNext(""); setAgain("") }
+    if (res.status === 204) { setMessage(t("profile.passwordChanged")); notify(t("profile.passwordChanged")); setCurrent(""); setNext(""); setAgain(""); setPasswordOpen(false) }
     else if (res.data?.field === "current_password") setError(t("profile.passwordWrong"))
     else setError(t("error.validation"))
   }
@@ -251,6 +253,7 @@ export function Profile({ user, onUser, locale }) {
     if (res.status === 201) {
       setFresh(res.data.token)
       setTokenName("")
+      setTokenOpen(false)
       setTokens((list) => [...list, { ...res.data, token: undefined }])
     } else setError(t("error.validation"))
   }
@@ -271,15 +274,22 @@ export function Profile({ user, onUser, locale }) {
         </div>
         <button class="primary" type="submit" disabled={busy === "profile"}>{t("common.save")}</button>
       </form>
-      <form class="sec" onSubmit={savePassword}>
-        <h2>{t("profile.newPassword")}</h2>
-        <div class="grid2">
-          <label class="field"><span>{t("profile.currentPassword")}</span><input type="password" autocomplete="current-password" value={current} onInput={(e) => setCurrent(e.currentTarget.value)} /></label>
-          <label class="field"><span>{t("profile.newPassword")}</span><input type="password" autocomplete="new-password" value={next} onInput={(e) => setNext(e.currentTarget.value)} /></label>
-        </div>
-        <label class="field"><span>{t("profile.again")}</span><input type="password" autocomplete="new-password" value={again} onInput={(e) => setAgain(e.currentTarget.value)} /></label>
-        <button class="ghost" type="submit" disabled={busy === "password"}>{t("common.save")}</button>
-      </form>
+      {passwordOpen ? (
+        <form class="sec" onSubmit={savePassword}>
+          <h2>{t("profile.changePassword")}</h2>
+          <div class="grid2">
+            <label class="field"><span>{t("profile.currentPassword")}</span><input type="password" autocomplete="current-password" value={current} onInput={(e) => setCurrent(e.currentTarget.value)} /></label>
+            <label class="field"><span>{t("profile.newPassword")}</span><input type="password" autocomplete="new-password" value={next} onInput={(e) => setNext(e.currentTarget.value)} /></label>
+          </div>
+          <label class="field"><span>{t("profile.again")}</span><input type="password" autocomplete="new-password" value={again} onInput={(e) => setAgain(e.currentTarget.value)} /></label>
+          <div class="dialog-actions">
+            <button type="button" class="ghost" onClick={() => { setPasswordOpen(false); setCurrent(""); setNext(""); setAgain("") }}>{t("common.cancel")}</button>
+            <button class="ghost" type="submit" disabled={busy === "password"}>{t("common.save")}</button>
+          </div>
+        </form>
+      ) : (
+        <p class="sec"><button type="button" class="ghost" onClick={() => setPasswordOpen(true)}>{t("profile.changePassword")}</button></p>
+      )}
       {message && <p class="note">{message}</p>}
       {error && <p class="error">{error}</p>}
       <section class="sec">
@@ -296,10 +306,17 @@ export function Profile({ user, onUser, locale }) {
               </div>
             ))}
             {fresh && <p class="token-once">{t("profile.tokenOnce")}<br />{fresh}</p>}
-            <form onSubmit={createToken}>
-              <label class="field"><span>{t("profile.tokenName")}</span><input value={tokenName} onInput={(e) => setTokenName(e.currentTarget.value)} /></label>
-              <button class="ghost" type="submit" disabled={busy === "token"}>{t("profile.tokenCreate")}</button>
-            </form>
+            {tokenOpen ? (
+              <form onSubmit={createToken}>
+                <label class="field"><span>{t("profile.tokenName")}</span><input value={tokenName} autoFocus onInput={(e) => setTokenName(e.currentTarget.value)} /></label>
+                <div class="dialog-actions">
+                  <button type="button" class="ghost" onClick={() => { setTokenOpen(false); setTokenName("") }}>{t("common.cancel")}</button>
+                  <button class="ghost" type="submit" disabled={busy === "token"}>{t("profile.tokenCreate")}</button>
+                </div>
+              </form>
+            ) : (
+              <button type="button" class="ghost" onClick={() => setTokenOpen(true)}>{t("profile.tokenCreate")}</button>
+            )}
           </>
         )}
       </section>

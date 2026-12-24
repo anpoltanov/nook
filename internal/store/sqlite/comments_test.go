@@ -81,6 +81,15 @@ func TestCommentsAndSearch(t *testing.T) {
 		t.Fatalf("member punctuation search %v %v", empty, err)
 	}
 
+	second, _, err := db.CreateComment(ctx, ownerActor, card.ID, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := db.ListComments(ctx, owner.ID, card.ID)
+	if err != nil || len(listed) != 2 || listed[0].ID != second.ID || listed[1].ID != note.ID {
+		t.Fatalf("newest first %+v %v", listed, err)
+	}
+
 	if _, _, err := db.DeleteComment(ctx, ownerActor, note.ID); err != nil {
 		t.Fatal(err)
 	}

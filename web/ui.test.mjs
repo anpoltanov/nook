@@ -61,7 +61,30 @@ test("add checklist is a button until the name field opens", () => {
   const block = jsx.slice(jsx.indexOf("function Checklists"), jsx.indexOf("function commentTime"))
   assert.match(block, /addingList/)
   assert.match(block, /checklist\.add/)
+  assert.match(block, /common\.cancel/)
   assert.doesNotMatch(block, /<label class="field"><span>\{t\("checklist\.name"\)\}/)
+})
+
+test("profile password and token forms stay behind a button", () => {
+  const jsx = readFileSync(new URL("./src/pages.jsx", import.meta.url), "utf8")
+  const profile = jsx.slice(jsx.indexOf("export function Profile"), jsx.indexOf("export function People"))
+  assert.match(profile, /passwordOpen/)
+  assert.match(profile, /tokenOpen/)
+  assert.match(profile, /profile\.changePassword/)
+})
+
+test("the board bar does not sit above the account menu", () => {
+  const css = readFileSync(new URL("./src/styles.css", import.meta.url), "utf8")
+  const top = css.match(/\.top\s*\{[^}]+\}/)
+  const menu = css.match(/\.menu\s*\{[^}]+\}/)
+  const bar = css.match(/\.board-bar\s*\{[^}]+\}/)
+  assert.ok(top && menu && bar)
+  assert.match(top[0], /z-index:\s*40/)
+  assert.match(menu[0], /z-index:\s*50/)
+  assert.match(bar[0], /z-index:\s*4/)
+  const jsx = readFileSync(new URL("./src/board.jsx", import.meta.url), "utf8")
+  assert.doesNotMatch(jsx, /class="top board-bar"/)
+  assert.match(jsx, /useDismiss\(cardMenu/)
 })
 
 test("selected tags use the same-size filled versus outline state", () => {

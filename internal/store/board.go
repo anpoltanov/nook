@@ -88,6 +88,7 @@ type Card struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	Tags       []Tag
+	Assignees  []Member
 	Checklists []Checklist
 	Fields     []FieldValue
 	Children   []EpicChild
@@ -199,16 +200,17 @@ type BoardView struct {
 // NewCard is the input for CreateCard. DueOn empty means no due date.
 // The card is appended to the column.
 type NewCard struct {
-	BoardID  int64
-	ListID   int64
-	Title    string
-	BodyMD   string
-	Done     bool
-	DueOn    string
-	TagIDs   []int64
-	IsEpic   bool
-	ParentID int64
-	Fields   []FieldValue
+	BoardID     int64
+	ListID      int64
+	Title       string
+	BodyMD      string
+	Done        bool
+	DueOn       string
+	TagIDs      []int64
+	AssigneeIDs []int64
+	IsEpic      bool
+	ParentID    int64
+	Fields      []FieldValue
 }
 
 // CardPatch is an explicit edit. Version is the version the caller read.
@@ -223,6 +225,9 @@ type CardPatch struct {
 	// TagsSet replaces the card's tags with TagIDs. An empty slice clears them.
 	TagsSet bool
 	TagIDs  []int64
+	// AssigneesSet replaces the card's assignees with AssigneeIDs. An empty slice clears them.
+	AssigneesSet bool
+	AssigneeIDs  []int64
 	// IsEpic marks or clears the epic flag. A child cannot be an epic.
 	IsEpic *bool
 	// ParentSet replaces the epic parent. ParentID 0 clears it.

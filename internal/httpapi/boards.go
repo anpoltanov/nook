@@ -293,15 +293,16 @@ func (s *server) createCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ListID   int64            `json:"list_id"`
-		Title    string           `json:"title"`
-		Body     string           `json:"body_md"`
-		Done     bool             `json:"done"`
-		DueOn    string           `json:"due_on"`
-		TagIDs   []int64          `json:"tag_ids"`
-		IsEpic   bool             `json:"is_epic"`
-		ParentID *int64           `json:"parent_id"`
-		Fields   []fieldValueBody `json:"fields"`
+		ListID      int64            `json:"list_id"`
+		Title       string           `json:"title"`
+		Body        string           `json:"body_md"`
+		Done        bool             `json:"done"`
+		DueOn       string           `json:"due_on"`
+		TagIDs      []int64          `json:"tag_ids"`
+		AssigneeIDs []int64          `json:"assignee_ids"`
+		IsEpic      bool             `json:"is_epic"`
+		ParentID    *int64           `json:"parent_id"`
+		Fields      []fieldValueBody `json:"fields"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -326,7 +327,7 @@ func (s *server) createCard(w http.ResponseWriter, r *http.Request) {
 	}
 	card, version, err := s.st.CreateCard(r.Context(), actorOf(p), store.NewCard{
 		BoardID: boardID, ListID: body.ListID, Title: title, BodyMD: body.Body, Done: body.Done, DueOn: due,
-		TagIDs: body.TagIDs, IsEpic: body.IsEpic, ParentID: parentID, Fields: storeFields(body.Fields),
+		TagIDs: body.TagIDs, AssigneeIDs: body.AssigneeIDs, IsEpic: body.IsEpic, ParentID: parentID, Fields: storeFields(body.Fields),
 	})
 	if s.writeStoreErr(w, r, err) {
 		return
@@ -346,15 +347,16 @@ func (s *server) updateCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Title    *string           `json:"title"`
-		Body     *string           `json:"body_md"`
-		Done     *bool             `json:"done"`
-		DueOn    json.RawMessage   `json:"due_on"`
-		Version  *int64            `json:"version"`
-		TagIDs   *[]int64          `json:"tag_ids"`
-		IsEpic   *bool             `json:"is_epic"`
-		ParentID json.RawMessage   `json:"parent_id"`
-		Fields   *[]fieldValueBody `json:"fields"`
+		Title       *string           `json:"title"`
+		Body        *string           `json:"body_md"`
+		Done        *bool             `json:"done"`
+		DueOn       json.RawMessage   `json:"due_on"`
+		Version     *int64            `json:"version"`
+		TagIDs      *[]int64          `json:"tag_ids"`
+		AssigneeIDs *[]int64          `json:"assignee_ids"`
+		IsEpic      *bool             `json:"is_epic"`
+		ParentID    json.RawMessage   `json:"parent_id"`
+		Fields      *[]fieldValueBody `json:"fields"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -367,6 +369,10 @@ func (s *server) updateCard(w http.ResponseWriter, r *http.Request) {
 	if body.TagIDs != nil {
 		patch.TagsSet = true
 		patch.TagIDs = *body.TagIDs
+	}
+	if body.AssigneeIDs != nil {
+		patch.AssigneesSet = true
+		patch.AssigneeIDs = *body.AssigneeIDs
 	}
 	if body.Fields != nil {
 		patch.FieldsSet = true
@@ -677,6 +683,7 @@ type cardBody struct {
 	Version    int64            `json:"version"`
 	CreatedBy  int64            `json:"created_by"`
 	Tags       []tagBody        `json:"tags"`
+	Assignees  []memberJSONBody `json:"assignees"`
 	Checklists []checklistBody  `json:"checklists"`
 	Fields     []fieldValueBody `json:"fields"`
 	Children   []epicChildBody  `json:"children"`
@@ -688,6 +695,14 @@ type tagBody struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Color string `json:"color"`
+}
+
+func assigneeJSONList(members []store.Member) []memberJSONBody {
+	out := make([]memberJSONBody, 0, len(members))
+	for _, m := range members {
+		out = append(out, memberJSON(m))
+	}
+	return out
 }
 
 func tagJSONList(tags []store.Tag) []tagBody {
@@ -704,7 +719,7 @@ func cardJSON(c store.Card, names map[string]string) cardBody {
 		Title: c.Title, BodyMD: c.BodyMD,
 		BodyHTML: markdown.Render(c.BodyMD, names), Done: c.Done, DueOn: c.DueOn,
 		Position: c.Position, Version: c.Version, CreatedBy: c.CreatedBy,
-		Tags: tagJSONList(c.Tags), Checklists: checklistsJSON(c.Checklists),
+		Tags: tagJSONList(c.Tags), Assignees: assigneeJSONList(c.Assignees), Checklists: checklistsJSON(c.Checklists),
 		Fields: fieldValuesJSON(c.Fields), Children: epicChildrenJSON(c.Children),
 		ChildDone: c.ChildDone, ChildTotal: c.ChildTotal,
 	}

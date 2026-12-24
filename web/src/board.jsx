@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { api } from "./api.js"
 import { dueLabel, dueState, lang, moveCardsText, t } from "./i18n.js"
-import { holdUntil, Spinner } from "./ui.jsx"
+import { holdUntil, Spinner, useDismiss } from "./ui.jsx"
 
 const COLORS = ["#3c4f8a", "#a85b45", "#2f6f55", "#6d4c7d"]
 const TAG_COLORS = ["#c4b5fd", "#f5b5a8", "#9ed9b4", "#efd27a", "#9ec9f2", "#efb3dc", "#8fd9d2", "#f0c48a"]
@@ -22,7 +22,9 @@ export function BoardPage({ id, user, locale, go }) {
   const [tagsOpen, setTagsOpen] = useState(false)
   const [fieldsOpen, setFieldsOpen] = useState(false)
   const [boardMenu, setBoardMenu] = useState(false)
+  const [renameBoard, setRenameBoard] = useState(false)
   const [hits, setHits] = useState(null)
+  const boardMenuRef = useRef(null)
   const [boardBusy, setBoardBusy] = useState("")
   const loadGen = useRef(0)
   const shown = useRef(false)
@@ -73,17 +75,17 @@ export function BoardPage({ id, user, locale, go }) {
   }, [id])
 
   useEffect(() => {
-    if (menu == null && ask == null && !archiveOpen && !boardMenu) return
+    if (menu == null && ask == null && !archiveOpen) return
     function down(event) {
       if (event.target.closest?.(".menu-anchor, .backdrop")) return
       setMenu(null)
       setAsk(null)
       setArchiveOpen(false)
-      setBoardMenu(false)
     }
     document.addEventListener("pointerdown", down)
     return () => document.removeEventListener("pointerdown", down)
-  }, [menu, ask, archiveOpen, boardMenu])
+  }, [menu, ask, archiveOpen])
+  useDismiss(boardMenu, boardMenuRef, () => setBoardMenu(false))
 
   useEffect(() => {
     function onKey(e) {
@@ -211,51 +213,54 @@ export function BoardPage({ id, user, locale, go }) {
 
   return (
     <main>
-      <div class="top board-bar" style={{ border: 0, padding: "8px 4px", background: "transparent" }}>
-        <h1 class="board-name" style={{ margin: 0 }}>{board.title}</h1>
+      <div class="board-bar">
+        <div class="board-heading">
+          <h1 class="board-name">{board.title}</h1>
+          {(canEdit || canOwn || (board.archived_cards || []).length > 0) && (
+            <span class="menu-anchor" ref={boardMenuRef}>
+              <button type="button" class="icon" aria-label={t("board.menu")} aria-expanded={boardMenu} onClick={() => setBoardMenu((v) => !v)}>⋯</button>
+              {boardMenu && (
+                <div class="colmenu">
+                  {canOwn && <button type="button" onClick={() => { setBoardMenu(false); setRenameBoard(true) }}>{t("board.rename")}</button>}
+                  {canEdit && <button type="button" onClick={() => { setBoardMenu(false); setTagsOpen(true) }}>{t("tags.title")}</button>}
+                  {canEdit && <button type="button" onClick={() => { setBoardMenu(false); setFieldsOpen(true) }}>{t("fields.title")}</button>}
+                  {(board.archived_cards || []).length > 0 && (
+                    <button type="button" onClick={() => { setBoardMenu(false); setArchiveOpen(true) }}>{t("card.archived")} ({board.archived_cards.length})</button>
+                  )}
+                  {canOwn && (
+                    <button type="button" disabled={boardBusy === "archive"} onClick={async () => {
+                      if (boardBusy) return
+                      setBoardBusy("archive")
+                      const res = await api("/api/v1/boards/" + id + "/archive", { method: "POST", body: { archived: !board.archived } })
+                      setBoardBusy("")
+                      setBoardMenu(false)
+                      if (res.status === 204) load()
+                    }}>{board.archived ? t("board.restore") : t("board.archive")}</button>
+                  )}
+                  {canOwn && (
+                    <button type="button" disabled={boardBusy === "delete"} onClick={async () => {
+                      if (boardBusy || !window.confirm(t("boards.deleteConfirm"))) return
+                      setBoardBusy("delete")
+                      const res = await api("/api/v1/boards/" + id, { method: "DELETE" })
+                      setBoardBusy("")
+                      setBoardMenu(false)
+                      if (res.status === 204) go("/")
+                    }}>{t("board.delete")}</button>
+                  )}
+                </div>
+              )}
+            </span>
+          )}
+        </div>
         <input id="q" class="search" placeholder={t("board.search")} value={query} autocomplete="off" onInput={(e) => setQuery(e.currentTarget.value)} />
         <div class="who">
           {board.members.map((member) => (
             <span class="av" key={member.user_id} title={member.display_name} style={{ background: COLORS[member.user_id % COLORS.length] }}>
-              {(member.display_name || member.username).trim().slice(0, 1).toUpperCase()}
+              {initial(member)}
             </span>
           ))}
         </div>
-        {(canEdit || canOwn || (board.archived_cards || []).length > 0) && (
-        <span class="menu-anchor">
-          <button type="button" class="icon" aria-label={t("board.menu")} aria-expanded={boardMenu} onClick={() => setBoardMenu((v) => !v)}>⋯</button>
-          {boardMenu && (
-            <div class="colmenu">
-              {canEdit && <button type="button" onClick={() => { setBoardMenu(false); setTagsOpen(true) }}>{t("tags.title")}</button>}
-              {canEdit && <button type="button" onClick={() => { setBoardMenu(false); setFieldsOpen(true) }}>{t("fields.title")}</button>}
-              {(board.archived_cards || []).length > 0 && (
-                <button type="button" onClick={() => { setBoardMenu(false); setArchiveOpen(true) }}>{t("card.archived")} ({board.archived_cards.length})</button>
-              )}
-              {canOwn && (
-                <button type="button" disabled={boardBusy === "archive"} onClick={async () => {
-                  if (boardBusy) return
-                  setBoardBusy("archive")
-                  const res = await api("/api/v1/boards/" + id + "/archive", { method: "POST", body: { archived: !board.archived } })
-                  setBoardBusy("")
-                  setBoardMenu(false)
-                  if (res.status === 204) load()
-                }}>{board.archived ? t("board.restore") : t("board.archive")}</button>
-              )}
-              {canOwn && (
-                <button type="button" disabled={boardBusy === "delete"} onClick={async () => {
-                  if (boardBusy || !window.confirm(t("boards.deleteConfirm"))) return
-                  setBoardBusy("delete")
-                  const res = await api("/api/v1/boards/" + id, { method: "DELETE" })
-                  setBoardBusy("")
-                  setBoardMenu(false)
-                  if (res.status === 204) go("/")
-                }}>{t("board.delete")}</button>
-              )}
-            </div>
-          )}
-        </span>
-        )}
-        {board.role === "owner" && <button type="button" class="ghost" onClick={() => setInvite(true)}>+</button>}
+        {board.role === "owner" && <button type="button" class="ghost" aria-label={t("board.addMember")} onClick={() => setInvite(true)}>+</button>}
       </div>
       {board.archived && <p class="banner">{t("board.archived")}</p>}
       <div class="cols">
@@ -333,6 +338,7 @@ export function BoardPage({ id, user, locale, go }) {
           tags={board.tags || []}
           fieldDefs={board.fields || []}
           epics={board.epics || []}
+          members={board.members || []}
           onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); load() }}
           onOpenChild={(card) => setDialog(card)}
@@ -360,6 +366,17 @@ export function BoardPage({ id, user, locale, go }) {
       {tagsOpen && <TagsDialog boardId={Number(id)} tags={board.tags || []} onClose={() => setTagsOpen(false)} onChanged={load} />}
       {fieldsOpen && <FieldsDialog boardId={Number(id)} fields={board.fields || []} onClose={() => setFieldsOpen(false)} onChanged={load} />}
       {invite && <Invite boardId={Number(id)} onClose={() => setInvite(false)} onSaved={() => { setInvite(false); load() }} />}
+      {renameBoard && canOwn && (
+        <RenameBoardDialog
+          title={board.title}
+          onClose={() => setRenameBoard(false)}
+          onSave={async (title) => {
+            const res = await api("/api/v1/boards/" + id, { method: "PATCH", body: { title } })
+            if (res.status === 200) { setRenameBoard(false); load() }
+            return res.status === 200
+          }}
+        />
+      )}
     </main>
   )
 }
@@ -379,6 +396,7 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
         <span>{card.title}</span>
       </h3>
       <TagPills tags={card.tags} />
+      <AssigneeAvatars people={card.assignees} />
       {card.is_epic && <span class="epic-mark">{t("epic.mark")} {card.child_total ? t("epic.count").replace("{done}", String(card.child_done || 0)).replace("{total}", String(card.child_total)) : ""}</span>}
       <ChecklistCount lists={card.checklists} />
       {(card.due_on || state === "over") && (
@@ -391,8 +409,9 @@ function CardView({ card, canEdit, timeZone, onPointerDown, onOpen }) {
   )
 }
 
-function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComment, userId, owner, boardVersion, tags, fieldDefs, epics, onClose, onSaved, onOpenChild, onConflict }) {
+function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComment, userId, owner, boardVersion, tags, fieldDefs, epics, members, onClose, onSaved, onOpenChild, onConflict }) {
   const ref = useRef(null)
+  const cardMenuRef = useRef(null)
   const previewGen = useRef(0)
   const [title, setTitle] = useState(card.title || "")
   const [body, setBody] = useState(card.body_md || "")
@@ -410,11 +429,18 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
   const [parentId, setParentId] = useState(card.parent_id || "")
   const [fieldVals, setFieldVals] = useState(valuesFrom(card.fields))
   const [cardMenu, setCardMenu] = useState(false)
+  const [assigneeIDs, setAssigneeIDs] = useState((card.assignees || []).map((person) => person.user_id))
   const liveTagIDs = (tags || []).map((tag) => tag.id)
+  const liveMemberIDs = (members || []).map((person) => person.user_id)
+  useDismiss(cardMenu, cardMenuRef, () => setCardMenu(false))
   useEffect(() => {
     const live = new Set(liveTagIDs)
     setTagIDs((list) => list.filter((id) => live.has(id)))
   }, [liveTagIDs.join(",")])
+  useEffect(() => {
+    const live = new Set(liveMemberIDs)
+    setAssigneeIDs((list) => list.filter((id) => live.has(id)))
+  }, [liveMemberIDs.join(",")])
 
   useEffect(() => {
     const root = ref.current
@@ -459,7 +485,7 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
       if (card.creating) {
         const res = await api("/api/v1/boards/" + boardId + "/cards", {
           method: "POST",
-          body: { list_id: listId, title, body_md: body, done, due_on: due, tag_ids: chosen, is_epic: isEpic, parent_id: parent, fields },
+          body: { list_id: listId, title, body_md: body, done, due_on: due, tag_ids: chosen, assignee_ids: assigneeIDs, is_epic: isEpic, parent_id: parent, fields },
         })
         if (res.status === 201) onSaved()
         else setError(t("error.validation"))
@@ -467,7 +493,7 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
       }
       const res = await api("/api/v1/cards/" + card.id, {
         method: "PATCH",
-        body: { title, body_md: body, done, due_on: due || null, version, tag_ids: chosen, is_epic: isEpic, parent_id: parent, fields },
+        body: { title, body_md: body, done, due_on: due || null, version, tag_ids: chosen, assignee_ids: assigneeIDs, is_epic: isEpic, parent_id: parent, fields },
       })
       if (res.status === 409) { onConflict(); onClose(); return }
       if (res.status !== 200) { setError(t("error.validation")); return }
@@ -508,7 +534,7 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
         <div class="panel-h">
           <input id="card-title" class="title-input" value={title} disabled={!canEdit} aria-label={t("card.title")} onInput={(e) => setTitle(e.currentTarget.value)} />
           {!card.creating && (canEdit || canDelete) && (
-            <span class="menu-anchor">
+            <span class="menu-anchor" ref={cardMenuRef}>
               <button type="button" class="icon" aria-label={t("card.menu")} aria-expanded={cardMenu} onClick={() => setCardMenu((v) => !v)}>⋯</button>
               {cardMenu && (
                 <div class="colmenu">
@@ -530,6 +556,15 @@ function CardDialog({ card, lists, boardId, canEdit, canDelete, canTick, canComm
               <button type="button" class="pill" key={tag.id} style={{ "--pill": tag.color }} aria-pressed={tagIDs.includes(tag.id)} onClick={() => setTagIDs((list) => list.includes(tag.id) ? list.filter((id) => id !== tag.id) : [...list, tag.id])}>{tag.name}</button>
             ) : (
               <span class="pill" key={tag.id} style={{ background: tag.color }}>{tag.name}</span>
+            ))}
+          </div>
+        )}
+        {(members || []).length > 0 && (
+          <div class="tags" aria-label={t("card.assignees")}>
+            {(canEdit ? members : (card.assignees || [])).map((person) => canEdit ? (
+              <button type="button" class="pill person" key={person.user_id} style={{ "--pill": COLORS[person.user_id % COLORS.length] }} aria-pressed={assigneeIDs.includes(person.user_id)} onClick={() => setAssigneeIDs((list) => list.includes(person.user_id) ? list.filter((id) => id !== person.user_id) : [...list, person.user_id])}>{person.display_name || person.username}</button>
+            ) : (
+              <span class="pill person" key={person.user_id}>{person.display_name || person.username}</span>
             ))}
           </div>
         )}
@@ -624,7 +659,7 @@ function Invite({ boardId, onClose, onSaved }) {
   return (
     <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <form class="panel invite" onSubmit={submit}>
-        <h2>{t("nav.people")}</h2>
+        <h2>{t("board.addMember")}</h2>
         <label class="field"><span>{t("users.username")}</span><input value={username} onInput={(e) => setUsername(e.currentTarget.value)} /></label>
         <label class="field"><span>{t("members.role")}</span>
           <select value={role} onChange={(e) => setRole(e.currentTarget.value)}>
@@ -633,6 +668,45 @@ function Invite({ boardId, onClose, onSaved }) {
             <option value="commenter">commenter</option>
             <option value="viewer">viewer</option>
           </select>
+        </label>
+        {error && <p class="error">{error}</p>}
+        <div class="dialog-actions">
+          <button type="button" class="ghost" onClick={onClose}>{t("common.cancel")}</button>
+          <button class="primary" type="submit" disabled={busy}>{t("common.save")}</button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function RenameBoardDialog({ title, onClose, onSave }) {
+  const [name, setName] = useState(title)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const field = useRef(null)
+  useEffect(() => {
+    field.current?.focus()
+    function onKey(e) { if (e.key === "Escape") onClose() }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [onClose])
+  async function submit(e) {
+    e.preventDefault()
+    if (busy) return
+    const next = name.trim()
+    if (!next) return
+    setBusy(true)
+    setError("")
+    const ok = await onSave(next)
+    setBusy(false)
+    if (!ok) setError(t("error.validation"))
+  }
+  return (
+    <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <form class="panel" role="dialog" aria-modal="true" aria-labelledby="board-rename-title" onSubmit={submit}>
+        <h2 id="board-rename-title">{t("board.rename")}</h2>
+        <label class="field"><span>{t("boards.name")}</span>
+          <input ref={field} value={name} autoFocus onInput={(e) => setName(e.currentTarget.value)} />
         </label>
         {error && <p class="error">{error}</p>}
         <div class="dialog-actions">
@@ -788,6 +862,7 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
             <div class="check-add">
               <input ref={itemField} value={itemTitle[list.id] || ""} aria-label={t("checklist.item")} placeholder={t("checklist.item")} onInput={(e) => setItemTitle({ ...itemTitle, [list.id]: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addItem(list, e) } if (e.key === "Escape") setAddingItem(null) }} />
               <button type="button" class="ghost" disabled={busy === "item-" + list.id} onClick={(e) => addItem(list, e)}>{t("common.save")}</button>
+              <button type="button" class="ghost" onClick={() => setAddingItem(null)}>{t("common.cancel")}</button>
             </div>
           )}
           {canEdit && addingItem !== list.id && (
@@ -800,6 +875,7 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
         <div class="check-add">
           <input ref={listField} value={title} aria-label={t("checklist.name")} placeholder={t("checklist.name")} onInput={(e) => setTitle(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addList(e) } if (e.key === "Escape") setAddingList(false) }} />
           <button type="button" class="ghost" disabled={busy === "list"} onClick={(e) => addList(e)}>{t("common.save")}</button>
+          <button type="button" class="ghost" onClick={() => setAddingList(false)}>{t("common.cancel")}</button>
         </div>
       )}
       {canEdit && !addingList && (
@@ -863,21 +939,25 @@ function Comments({ cardId, canComment, userId, owner, version }) {
           <header>
             <b>{comment.display_name || comment.username}</b>
             <time dateTime={comment.created_at}>{commentTime(comment.created_at)}</time>
+            <span class="grow" />
+            <span class="comment-tools">
+              {canComment && comment.user_id === userId && editing !== comment.id && (
+                <button type="button" class="ghost" onClick={() => { setEditing(comment.id); setDraft(comment.body) }}>{t("comment.edit")}</button>
+              )}
+              {canComment && editing === comment.id && (
+                <>
+                  <button type="button" class="ghost" disabled={busy === "edit-" + comment.id} onClick={() => save(comment)}>{t("comment.save")}</button>
+                  <button type="button" class="ghost" onClick={() => setEditing(null)}>{t("common.cancel")}</button>
+                </>
+              )}
+              {(comment.user_id === userId || owner) && (
+                <button type="button" class="ghost" disabled={busy === "delete-" + comment.id} onClick={() => remove(comment)}>{t("comment.delete")}</button>
+              )}
+            </span>
           </header>
           {canComment && editing === comment.id
             ? <textarea value={draft} aria-label={t("comment.edit")} onInput={(e) => setDraft(e.currentTarget.value)} />
             : <div class="md-preview" dangerouslySetInnerHTML={{ __html: comment.body_html || "" }} />}
-          <div class="dialog-actions">
-            {canComment && comment.user_id === userId && editing !== comment.id && (
-              <button type="button" class="ghost" onClick={() => { setEditing(comment.id); setDraft(comment.body) }}>{t("comment.edit")}</button>
-            )}
-            {canComment && editing === comment.id && (
-              <button type="button" class="ghost" disabled={busy === "edit-" + comment.id} onClick={() => save(comment)}>{t("comment.save")}</button>
-            )}
-            {(comment.user_id === userId || owner) && (
-              <button type="button" class="ghost" disabled={busy === "delete-" + comment.id} onClick={() => remove(comment)}>{t("comment.delete")}</button>
-            )}
-          </div>
         </article>
       ))}
       {canComment && (
@@ -895,6 +975,23 @@ function TagPills({ tags }) {
   return (
     <div class="tags">
       {tags.map((tag) => <span class="pill" key={tag.id} style={{ background: tag.color }}>{tag.name}</span>)}
+    </div>
+  )
+}
+
+function initial(person) {
+  return (person.display_name || person.username || "?").trim().slice(0, 1).toUpperCase()
+}
+
+function AssigneeAvatars({ people }) {
+  if (!people || !people.length) return null
+  return (
+    <div class="who card-who">
+      {people.map((person) => (
+        <span class="av" key={person.user_id} title={person.display_name || person.username} style={{ background: COLORS[person.user_id % COLORS.length] }}>
+          {initial(person)}
+        </span>
+      ))}
     </div>
   )
 }
