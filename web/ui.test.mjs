@@ -62,7 +62,19 @@ test("add checklist is a button until the name field opens", () => {
   assert.match(block, /addingList/)
   assert.match(block, /checklist\.add/)
   assert.match(block, /common\.cancel/)
+  assert.match(block, /class="dialog-actions"/)
   assert.doesNotMatch(block, /<label class="field"><span>\{t\("checklist\.name"\)\}/)
+})
+
+test("new comment compose sits at the top behind a button", () => {
+  const jsx = readFileSync(new URL("./src/board.jsx", import.meta.url), "utf8")
+  const block = jsx.slice(jsx.indexOf("function Comments"), jsx.indexOf("function TagPills"))
+  const add = block.indexOf("setAdding(true)")
+  const list = block.indexOf("comments.map")
+  assert.match(block, /adding/)
+  assert.match(block, /comment-add/)
+  assert.match(block, /common\.cancel/)
+  assert.ok(add > -1 && list > -1 && add < list)
 })
 
 test("profile password and token forms stay behind a button", () => {

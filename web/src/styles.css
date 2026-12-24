@@ -215,7 +215,8 @@ button.pill.person { --pill: var(--accent); }
 .epic-kids h3 { margin: 0; font-size: 12px; font-weight: 650; color: var(--muted); }
 .epic-kids button { text-align: left; }
 .card-fields { margin-top: 12px; display: grid; gap: 8px; }
-.check-add { display: grid; gap: 8px; margin-top: 8px; }
+.check-add, .comment-add { display: grid; gap: 8px; margin-top: 8px; }
+.check-add .dialog-actions, .comment-add .dialog-actions, .comment-tools .dialog-actions { margin-top: 0; }
 .card footer { display: flex; align-items: center; gap: 8px; margin-top: 9px; min-height: 18px; }
 .due { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .due.over { color: var(--over); font-weight: 600; }

@@ -861,8 +861,10 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
           {canEdit && addingItem === list.id && (
             <div class="check-add">
               <input ref={itemField} value={itemTitle[list.id] || ""} aria-label={t("checklist.item")} placeholder={t("checklist.item")} onInput={(e) => setItemTitle({ ...itemTitle, [list.id]: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addItem(list, e) } if (e.key === "Escape") setAddingItem(null) }} />
-              <button type="button" class="ghost" disabled={busy === "item-" + list.id} onClick={(e) => addItem(list, e)}>{t("common.save")}</button>
-              <button type="button" class="ghost" onClick={() => setAddingItem(null)}>{t("common.cancel")}</button>
+              <div class="dialog-actions">
+                <button type="button" class="ghost" onClick={() => setAddingItem(null)}>{t("common.cancel")}</button>
+                <button type="button" class="ghost" disabled={busy === "item-" + list.id} onClick={(e) => addItem(list, e)}>{t("common.save")}</button>
+              </div>
             </div>
           )}
           {canEdit && addingItem !== list.id && (
@@ -874,8 +876,10 @@ function Checklists({ cardId, initial, canEdit, canTick, onChanged }) {
       {canEdit && addingList && (
         <div class="check-add">
           <input ref={listField} value={title} aria-label={t("checklist.name")} placeholder={t("checklist.name")} onInput={(e) => setTitle(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); addList(e) } if (e.key === "Escape") setAddingList(false) }} />
-          <button type="button" class="ghost" disabled={busy === "list"} onClick={(e) => addList(e)}>{t("common.save")}</button>
-          <button type="button" class="ghost" onClick={() => setAddingList(false)}>{t("common.cancel")}</button>
+          <div class="dialog-actions">
+            <button type="button" class="ghost" onClick={() => setAddingList(false)}>{t("common.cancel")}</button>
+            <button type="button" class="ghost" disabled={busy === "list"} onClick={(e) => addList(e)}>{t("common.save")}</button>
+          </div>
         </div>
       )}
       {canEdit && !addingList && (
@@ -895,9 +899,11 @@ function Comments({ cardId, canComment, userId, owner, version }) {
   const [comments, setComments] = useState([])
   const [ready, setReady] = useState(false)
   const [body, setBody] = useState("")
+  const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(null)
   const [draft, setDraft] = useState("")
   const [busy, setBusy] = useState("")
+  const addField = useRef(null)
   function load() {
     api("/api/v1/cards/" + cardId + "/comments").then((res) => {
       if (res.status === 200) setComments(res.data.comments || [])
@@ -906,14 +912,15 @@ function Comments({ cardId, canComment, userId, owner, version }) {
   }
   useEffect(load, [cardId, version])
   useEffect(() => {
-    if (!canComment) setEditing(null)
+    if (!canComment) { setEditing(null); setAdding(false) }
   }, [canComment])
+  useEffect(() => { if (adding) addField.current?.focus() }, [adding])
   async function add() {
     if (busy || !body.trim()) return
     setBusy("add")
     const res = await api("/api/v1/cards/" + cardId + "/comments", { method: "POST", body: { body } })
     setBusy("")
-    if (res.status === 201) { setBody(""); load() }
+    if (res.status === 201) { setBody(""); setAdding(false); load() }
   }
   async function save(comment) {
     if (busy || !draft.trim()) return
@@ -932,6 +939,18 @@ function Comments({ cardId, canComment, userId, owner, version }) {
   return (
     <section class="comments" aria-label={t("comment.title")}>
       <h3>{t("comment.title")}</h3>
+      {canComment && adding && (
+        <div class="comment-add">
+          <textarea ref={addField} class="md" value={body} aria-label={t("comment.add")} onInput={(e) => setBody(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape") { setAdding(false); setBody("") } }} />
+          <div class="dialog-actions">
+            <button type="button" class="ghost" onClick={() => { setAdding(false); setBody("") }}>{t("common.cancel")}</button>
+            <button type="button" class="ghost" disabled={busy === "add"} onClick={add}>{t("comment.add")}</button>
+          </div>
+        </div>
+      )}
+      {canComment && !adding && (
+        <button type="button" class="ghost" onClick={() => setAdding(true)}>{t("comment.add")}</button>
+      )}
       {!ready && <Spinner />}
       {ready && comments.length === 0 && <p class="note">{t("comment.empty")}</p>}
       {comments.map((comment) => (
@@ -945,10 +964,10 @@ function Comments({ cardId, canComment, userId, owner, version }) {
                 <button type="button" class="ghost" onClick={() => { setEditing(comment.id); setDraft(comment.body) }}>{t("comment.edit")}</button>
               )}
               {canComment && editing === comment.id && (
-                <>
-                  <button type="button" class="ghost" disabled={busy === "edit-" + comment.id} onClick={() => save(comment)}>{t("comment.save")}</button>
+                <span class="dialog-actions">
                   <button type="button" class="ghost" onClick={() => setEditing(null)}>{t("common.cancel")}</button>
-                </>
+                  <button type="button" class="ghost" disabled={busy === "edit-" + comment.id} onClick={() => save(comment)}>{t("comment.save")}</button>
+                </span>
               )}
               {(comment.user_id === userId || owner) && (
                 <button type="button" class="ghost" disabled={busy === "delete-" + comment.id} onClick={() => remove(comment)}>{t("comment.delete")}</button>
@@ -960,12 +979,6 @@ function Comments({ cardId, canComment, userId, owner, version }) {
             : <div class="md-preview" dangerouslySetInnerHTML={{ __html: comment.body_html || "" }} />}
         </article>
       ))}
-      {canComment && (
-        <div class="comment-add">
-          <textarea class="md" value={body} aria-label={t("comment.add")} onInput={(e) => setBody(e.currentTarget.value)} />
-          <button type="button" class="ghost" disabled={busy === "add"} onClick={add}>{t("comment.add")}</button>
-        </div>
-      )}
     </section>
   )
 }
