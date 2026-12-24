@@ -106,8 +106,9 @@ main { padding: 8px 18px 28px; }
 .col-tools { display: flex; align-items: center; gap: 2px; }
 .icon { border: 0; background: transparent; color: var(--muted); border-radius: 6px; padding: 0 5px; line-height: 1.2; min-width: 28px; min-height: 28px; }
 .menu-anchor { position: relative; }
+.board-bar { position: relative; z-index: 12; }
 .colmenu, .colask {
-  position: absolute; z-index: 6; right: 0; top: calc(100% + 4px);
+  position: absolute; z-index: 20; right: 0; top: calc(100% + 4px);
   min-width: 220px; padding: 6px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 12px 28px rgba(16, 18, 28, .12);
@@ -158,14 +159,20 @@ html[data-theme="dark"] .done-mark { color: #c6edd6; background: color-mix(in sr
 html[data-theme="dark"] .flag { color: #2a1210; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; min-width: 0; max-width: 100%; }
 .pill {
-  display: inline-block; max-width: 100%; min-width: 0;
+  display: inline-flex; align-items: center; max-width: 100%; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  border: 0; border-radius: 8px; padding: 1px 7px;
+  border: 2px solid transparent; border-radius: 8px; padding: 0 6px;
   font-size: 11.5px; font-weight: 600; line-height: 1.45;
+  min-height: 22px; box-sizing: border-box;
   color: #1c1e27; background: var(--line);
 }
-button.pill { cursor: pointer; }
-button.pill[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px #1c1e27; }
+button.pill {
+  cursor: pointer; background: transparent; border-color: var(--pill, var(--line));
+  color: var(--ink); width: auto;
+}
+button.pill[aria-pressed="true"] {
+  background: var(--pill, var(--line)); border-color: var(--pill, var(--line)); color: #1c1e27;
+}
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .swatch { width: 22px; height: 22px; border: 0; border-radius: 6px; padding: 0; }
 .swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #1c1e27; }
@@ -182,8 +189,21 @@ button.pill[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px #1c1e27; }
 .check-list { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
 .check-list h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
 .check-item { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
-.check-item .check { margin: 0; min-width: 0; }
+.check-item .check { margin: 0; min-width: 0; flex: 1; }
 .check-item span { min-width: 0; }
+.trash {
+  flex: none; margin-left: auto; border: 0; background: transparent; color: var(--muted);
+  width: 32px; height: 32px; border-radius: 8px; padding: 0; display: grid; place-items: center;
+  opacity: 0;
+}
+.check-item:hover .trash, .check-item:focus-within .trash, .trash:focus-visible { opacity: 1; }
+.trash:hover { color: var(--over); background: var(--surface); }
+.epic-mark { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.epic-kids { margin-top: 12px; display: grid; gap: 4px; }
+.epic-kids h3 { margin: 0; font-size: 12px; font-weight: 650; color: var(--muted); }
+.epic-kids button { text-align: left; }
+.card-fields { margin-top: 12px; display: grid; gap: 8px; }
+.check-add { display: grid; gap: 8px; margin-top: 8px; }
 .card footer { display: flex; align-items: center; gap: 8px; margin-top: 9px; min-height: 18px; }
 .due { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .due.over { color: var(--over); font-weight: 600; }
@@ -289,7 +309,8 @@ button:disabled { opacity: .55; cursor: default; }
   .page { padding: 12px; }
 }
 @media (pointer: coarse) {
-  .primary, .ghost, .add-col, .add-card, .menu button, .colmenu button, .colask button, .seg button, .icon, .x {
+  .primary, .ghost, .add-col, .add-card, .menu button, .colmenu button, .colask button, .seg button, .icon, .x, .trash {
     min-height: 44px;
   }
+  .trash { opacity: 1; width: 44px; height: 44px; }
 }

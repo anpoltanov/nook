@@ -293,12 +293,15 @@ func (s *server) createCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ListID int64   `json:"list_id"`
-		Title  string  `json:"title"`
-		Body   string  `json:"body_md"`
-		Done   bool    `json:"done"`
-		DueOn  string  `json:"due_on"`
-		TagIDs []int64 `json:"tag_ids"`
+		ListID   int64            `json:"list_id"`
+		Title    string           `json:"title"`
+		Body     string           `json:"body_md"`
+		Done     bool             `json:"done"`
+		DueOn    string           `json:"due_on"`
+		TagIDs   []int64          `json:"tag_ids"`
+		IsEpic   bool             `json:"is_epic"`
+		ParentID *int64           `json:"parent_id"`
+		Fields   []fieldValueBody `json:"fields"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -317,14 +320,18 @@ func (s *server) createCard(w http.ResponseWriter, r *http.Request) {
 		writeFieldError(w, "due_on")
 		return
 	}
+	parentID := int64(0)
+	if body.ParentID != nil {
+		parentID = *body.ParentID
+	}
 	card, version, err := s.st.CreateCard(r.Context(), actorOf(p), store.NewCard{
 		BoardID: boardID, ListID: body.ListID, Title: title, BodyMD: body.Body, Done: body.Done, DueOn: due,
-		TagIDs: body.TagIDs,
+		TagIDs: body.TagIDs, IsEpic: body.IsEpic, ParentID: parentID, Fields: storeFields(body.Fields),
 	})
 	if s.writeStoreErr(w, r, err) {
 		return
 	}
-	s.hub.Publish(live.Event{Version: version, Type: "card.created", BoardID: boardID, ListID: card.ListID, CardID: card.ID})
+	s.publishCard(card, version, "card.created")
 	names := s.mentionNames(r, boardID, p.User.ID)
 	writeJSON(w, http.StatusCreated, cardJSON(card, names))
 }
@@ -339,12 +346,15 @@ func (s *server) updateCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Title   *string         `json:"title"`
-		Body    *string         `json:"body_md"`
-		Done    *bool           `json:"done"`
-		DueOn   json.RawMessage `json:"due_on"`
-		Version *int64          `json:"version"`
-		TagIDs  *[]int64        `json:"tag_ids"`
+		Title    *string           `json:"title"`
+		Body     *string           `json:"body_md"`
+		Done     *bool             `json:"done"`
+		DueOn    json.RawMessage   `json:"due_on"`
+		Version  *int64            `json:"version"`
+		TagIDs   *[]int64          `json:"tag_ids"`
+		IsEpic   *bool             `json:"is_epic"`
+		ParentID json.RawMessage   `json:"parent_id"`
+		Fields   *[]fieldValueBody `json:"fields"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -353,10 +363,25 @@ func (s *server) updateCard(w http.ResponseWriter, r *http.Request) {
 		writeFieldError(w, "version")
 		return
 	}
-	patch := store.CardPatch{Version: *body.Version, Done: body.Done}
+	patch := store.CardPatch{Version: *body.Version, Done: body.Done, IsEpic: body.IsEpic}
 	if body.TagIDs != nil {
 		patch.TagsSet = true
 		patch.TagIDs = *body.TagIDs
+	}
+	if body.Fields != nil {
+		patch.FieldsSet = true
+		patch.Fields = storeFields(*body.Fields)
+	}
+	if body.ParentID != nil {
+		patch.ParentSet = true
+		if string(body.ParentID) != "null" {
+			var parent int64
+			if err := json.Unmarshal(body.ParentID, &parent); err != nil || parent < 1 {
+				writeFieldError(w, "parent_id")
+				return
+			}
+			patch.ParentID = parent
+		}
 	}
 	if body.Title != nil {
 		title, ok := cleanText(*body.Title, 200)
@@ -395,7 +420,7 @@ func (s *server) updateCard(w http.ResponseWriter, r *http.Request) {
 	if s.writeStoreErr(w, r, err) {
 		return
 	}
-	s.hub.Publish(live.Event{Version: version, Type: "card.updated", BoardID: card.BoardID, ListID: card.ListID, CardID: card.ID})
+	s.publishCard(card, version, "card.updated")
 	writeJSON(w, http.StatusOK, cardJSON(card, s.mentionNames(r, card.BoardID, p.User.ID)))
 }
 
@@ -424,7 +449,7 @@ func (s *server) moveCard(w http.ResponseWriter, r *http.Request) {
 	if s.writeStoreErr(w, r, err) {
 		return
 	}
-	s.hub.Publish(live.Event{Version: version, Type: "card.moved", BoardID: card.BoardID, ListID: card.ListID, CardID: card.ID})
+	s.publishCard(card, version, "card.moved")
 	writeJSON(w, http.StatusOK, cardJSON(card, s.mentionNames(r, card.BoardID, p.User.ID)))
 }
 
@@ -485,7 +510,7 @@ func (s *server) archiveCard(w http.ResponseWriter, r *http.Request) {
 	if s.writeStoreErr(w, r, err) {
 		return
 	}
-	s.hub.Publish(live.Event{Version: version, Type: "card.updated", BoardID: card.BoardID, ListID: card.ListID, CardID: card.ID})
+	s.publishCard(card, version, "card.updated")
 	writeJSON(w, http.StatusOK, cardJSON(card, s.mentionNames(r, card.BoardID, p.User.ID)))
 }
 
@@ -551,6 +576,15 @@ func (s *server) publishBoard(boardID, version int64) {
 		return
 	}
 	s.hub.Publish(live.Event{Version: version, Type: "board.updated", BoardID: boardID})
+}
+
+func (s *server) publishCard(card store.Card, version int64, typ string) {
+	s.hub.Publish(live.Event{Version: version, Type: typ, BoardID: card.BoardID, ListID: card.ListID, CardID: card.ID})
+	for _, id := range card.NotifyIDs {
+		if id != 0 && id != card.BoardID {
+			s.publishBoard(id, version)
+		}
+	}
 }
 
 func actorOf(p principal) store.Actor {
@@ -630,18 +664,24 @@ func columnJSON(c store.Column) columnBody {
 }
 
 type cardBody struct {
-	ID         int64           `json:"id"`
-	ListID     int64           `json:"list_id"`
-	Title      string          `json:"title"`
-	BodyMD     string          `json:"body_md"`
-	BodyHTML   string          `json:"body_html"`
-	Done       bool            `json:"done"`
-	DueOn      string          `json:"due_on"`
-	Position   string          `json:"position"`
-	Version    int64           `json:"version"`
-	CreatedBy  int64           `json:"created_by"`
-	Tags       []tagBody       `json:"tags"`
-	Checklists []checklistBody `json:"checklists"`
+	ID         int64            `json:"id"`
+	ListID     int64            `json:"list_id"`
+	ParentID   *int64           `json:"parent_id"`
+	IsEpic     bool             `json:"is_epic"`
+	Title      string           `json:"title"`
+	BodyMD     string           `json:"body_md"`
+	BodyHTML   string           `json:"body_html"`
+	Done       bool             `json:"done"`
+	DueOn      string           `json:"due_on"`
+	Position   string           `json:"position"`
+	Version    int64            `json:"version"`
+	CreatedBy  int64            `json:"created_by"`
+	Tags       []tagBody        `json:"tags"`
+	Checklists []checklistBody  `json:"checklists"`
+	Fields     []fieldValueBody `json:"fields"`
+	Children   []epicChildBody  `json:"children"`
+	ChildDone  int              `json:"child_done"`
+	ChildTotal int              `json:"child_total"`
 }
 
 type tagBody struct {
@@ -660,23 +700,35 @@ func tagJSONList(tags []store.Tag) []tagBody {
 
 func cardJSON(c store.Card, names map[string]string) cardBody {
 	return cardBody{
-		ID: c.ID, ListID: c.ListID, Title: c.Title, BodyMD: c.BodyMD,
+		ID: c.ID, ListID: c.ListID, ParentID: parentPtr(c.ParentID), IsEpic: c.IsEpic,
+		Title: c.Title, BodyMD: c.BodyMD,
 		BodyHTML: markdown.Render(c.BodyMD, names), Done: c.Done, DueOn: c.DueOn,
 		Position: c.Position, Version: c.Version, CreatedBy: c.CreatedBy,
 		Tags: tagJSONList(c.Tags), Checklists: checklistsJSON(c.Checklists),
+		Fields: fieldValuesJSON(c.Fields), Children: epicChildrenJSON(c.Children),
+		ChildDone: c.ChildDone, ChildTotal: c.ChildTotal,
 	}
 }
 
+func parentPtr(id int64) *int64 {
+	if id == 0 {
+		return nil
+	}
+	return &id
+}
+
 type boardViewBody struct {
-	ID            int64            `json:"id"`
-	Title         string           `json:"title"`
-	Version       int64            `json:"version"`
-	Role          string           `json:"role"`
-	Archived      bool             `json:"archived"`
-	Members       []memberJSONBody `json:"members"`
-	Lists         []columnBody     `json:"lists"`
-	ArchivedCards []cardBody       `json:"archived_cards"`
-	Tags          []tagBody        `json:"tags"`
+	ID            int64             `json:"id"`
+	Title         string            `json:"title"`
+	Version       int64             `json:"version"`
+	Role          string            `json:"role"`
+	Archived      bool              `json:"archived"`
+	Members       []memberJSONBody  `json:"members"`
+	Lists         []columnBody      `json:"lists"`
+	ArchivedCards []cardBody        `json:"archived_cards"`
+	Tags          []tagBody         `json:"tags"`
+	Fields        []fieldDefBody    `json:"fields"`
+	Epics         []epicSummaryBody `json:"epics"`
 }
 
 func boardViewJSON(view store.BoardView) boardViewBody {
@@ -701,5 +753,6 @@ func boardViewJSON(view store.BoardView) boardViewBody {
 	return boardViewBody{
 		ID: view.ID, Title: view.Title, Version: view.Version, Role: view.Role, Archived: view.Archived,
 		Members: members, Lists: lists, ArchivedCards: archived, Tags: tagJSONList(view.Tags),
+		Fields: fieldDefsJSON(view.Fields), Epics: epicSummariesJSON(view.Epics),
 	}
 }

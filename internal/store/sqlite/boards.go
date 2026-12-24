@@ -111,6 +111,14 @@ func (db *DB) LoadBoard(ctx context.Context, boardID, userID int64) (store.Board
 	if err != nil {
 		return store.BoardView{}, err
 	}
+	view.Fields, err = loadBoardFields(ctx, db.sql, boardID)
+	if err != nil {
+		return store.BoardView{}, err
+	}
+	view.Epics, err = loadVisibleEpics(ctx, db.sql, userID)
+	if err != nil {
+		return store.BoardView{}, err
+	}
 	byCard, err := loadCardTagMap(ctx, db.sql, boardID)
 	if err != nil {
 		return store.BoardView{}, err
@@ -124,6 +132,12 @@ func (db *DB) LoadBoard(ctx context.Context, boardID, userID int64) (store.Board
 		view.ArchivedCards[i].Tags = tagsOrEmpty(byCard[view.ArchivedCards[i].ID])
 	}
 	if err := attachChecklists(ctx, db.sql, boardID, view.Columns, view.ArchivedCards); err != nil {
+		return store.BoardView{}, err
+	}
+	if err := attachFields(ctx, db.sql, boardID, view.Columns, view.ArchivedCards); err != nil {
+		return store.BoardView{}, err
+	}
+	if err := attachChildren(ctx, db.sql, view.Columns, view.ArchivedCards); err != nil {
 		return store.BoardView{}, err
 	}
 	return view, nil
@@ -416,14 +430,18 @@ func (db *DB) CreateCard(ctx context.Context, actor store.Actor, in store.NewCar
 		card = store.Card{
 			BoardID: in.BoardID, ListID: in.ListID, Title: in.Title, BodyMD: in.BodyMD,
 			Done: in.Done, DueOn: in.DueOn, Position: pos, Version: 1, CreatedBy: actor.UserID,
+			IsEpic: in.IsEpic, ParentID: in.ParentID,
+		}
+		if in.IsEpic && in.ParentID != 0 {
+			return store.ErrValidation
 		}
 		var created, updated string
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO cards (
-				board_id, list_id, title, body_md, done, due_on, position, version, created_by, created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+				board_id, list_id, parent_id, is_epic, title, body_md, done, due_on, position, version, created_by, created_at, updated_at
+			) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 			RETURNING id, created_at, updated_at`,
-			in.BoardID, in.ListID, in.Title, in.BodyMD, boolInt(in.Done), due, pos, actor.UserID, now, now,
+			in.BoardID, in.ListID, boolInt(in.IsEpic), in.Title, in.BodyMD, boolInt(in.Done), due, pos, actor.UserID, now, now,
 		).Scan(&card.ID, &created, &updated); err != nil {
 			return err
 		}
@@ -433,19 +451,32 @@ func (db *DB) CreateCard(ctx context.Context, actor store.Actor, in store.NewCar
 		if card.UpdatedAt, err = parseTime(updated); err != nil {
 			return err
 		}
+		if in.ParentID != 0 {
+			notify, err := setParent(ctx, tx, actor, card, in.ParentID)
+			if err != nil {
+				return err
+			}
+			card.NotifyIDs = notify
+			if err := bumpOtherBoards(ctx, tx, in.BoardID, notify); err != nil {
+				return err
+			}
+		}
 		if len(in.TagIDs) > 0 {
 			if err := replaceCardTags(ctx, tx, in.BoardID, card.ID, in.TagIDs); err != nil {
 				return err
 			}
 		}
-		card.Tags, err = tagsForCard(ctx, tx, card.ID)
-		if err != nil {
+		if len(in.Fields) > 0 {
+			if err := replaceFieldValues(ctx, tx, in.BoardID, card.ID, in.Fields); err != nil {
+				return err
+			}
+		}
+		if err := hydrateCard(ctx, tx, &card); err != nil {
 			return err
 		}
 		if err := indexCard(ctx, tx, card.ID); err != nil {
 			return err
 		}
-		card.Checklists = []store.Checklist{}
 		version, err = bumpBoard(ctx, tx, in.BoardID)
 		if err != nil {
 			return err
@@ -484,6 +515,32 @@ func (db *DB) UpdateCard(ctx context.Context, actor store.Actor, cardID int64, p
 				return err
 			}
 		}
+		var notify []int64
+		if patch.ParentSet && patch.ParentID == 0 {
+			notify, err = setParent(ctx, tx, actor, current, 0)
+			if err != nil {
+				return err
+			}
+			current.ParentID = 0
+		}
+		if patch.IsEpic != nil {
+			if err := setEpic(ctx, tx, current, *patch.IsEpic); err != nil {
+				return err
+			}
+			current.IsEpic = *patch.IsEpic
+		}
+		if patch.ParentSet && patch.ParentID != 0 {
+			notify, err = setParent(ctx, tx, actor, current, patch.ParentID)
+			if err != nil {
+				return err
+			}
+			current.ParentID = patch.ParentID
+		}
+		if patch.FieldsSet {
+			if err := replaceFieldValues(ctx, tx, boardID, cardID, patch.Fields); err != nil {
+				return err
+			}
+		}
 		now := formatTime(time.Now())
 		res, err := tx.ExecContext(ctx, `
 			UPDATE cards
@@ -505,20 +562,25 @@ func (db *DB) UpdateCard(ctx context.Context, actor store.Actor, cardID int64, p
 		if err != nil {
 			return err
 		}
-		card = current
-		card.Tags, err = tagsForCard(ctx, tx, cardID)
+		card, err = loadCardRow(ctx, tx, cardID)
 		if err != nil {
 			return err
 		}
-		card.Checklists, err = checklistsForCard(ctx, tx, cardID)
-		if err != nil {
+		if err := hydrateCard(ctx, tx, &card); err != nil {
 			return err
+		}
+		card.NotifyIDs = notify
+		if current.ParentID != 0 {
+			card.NotifyIDs = appendBoard(card.NotifyIDs, parentBoardID(ctx, tx, current.ParentID))
 		}
 		if err := indexCard(ctx, tx, cardID); err != nil {
 			return err
 		}
 		version, err = bumpBoard(ctx, tx, boardID)
 		if err != nil {
+			return err
+		}
+		if err := bumpOtherBoards(ctx, tx, boardID, card.NotifyIDs); err != nil {
 			return err
 		}
 		return writeAudit(ctx, tx, actor, "update_card", &cardID)
@@ -573,12 +635,7 @@ func (db *DB) MoveCard(ctx context.Context, actor store.Actor, cardID, listID in
 			return err
 		}
 		card = current
-		card.Tags, err = tagsForCard(ctx, tx, cardID)
-		if err != nil {
-			return err
-		}
-		card.Checklists, err = checklistsForCard(ctx, tx, cardID)
-		if err != nil {
+		if err := hydrateCard(ctx, tx, &card); err != nil {
 			return err
 		}
 		boardVersion, err = bumpBoard(ctx, tx, boardID)
@@ -642,7 +699,7 @@ func loadColumns(ctx context.Context, q queryer, boardID int64) ([]store.Column,
 		cols = []store.Column{}
 	}
 	cards, err := q.QueryContext(ctx, `
-		SELECT id, board_id, list_id, title, body_md, done, due_on, position, version, created_by, created_at, updated_at
+		SELECT `+cardColumns+`
 		FROM cards WHERE board_id = ? AND archived = 0 ORDER BY position, id`, boardID)
 	if err != nil {
 		return nil, err
@@ -662,16 +719,23 @@ func loadColumns(ctx context.Context, q queryer, boardID int64) ([]store.Column,
 	return cols, cards.Err()
 }
 
+const cardColumns = `id, board_id, list_id, parent_id, is_epic, title, body_md, done, due_on, position, version, created_by, created_at, updated_at`
+
 func scanCard(row scanner) (store.Card, error) {
 	var c store.Card
-	var done int
+	var done, epic int
 	var due sql.NullString
+	var parent sql.NullInt64
 	var created, updated string
 	if err := row.Scan(
-		&c.ID, &c.BoardID, &c.ListID, &c.Title, &c.BodyMD, &done, &due, &c.Position, &c.Version, &c.CreatedBy, &created, &updated,
+		&c.ID, &c.BoardID, &c.ListID, &parent, &epic, &c.Title, &c.BodyMD, &done, &due, &c.Position, &c.Version, &c.CreatedBy, &created, &updated,
 	); err != nil {
 		return store.Card{}, err
 	}
+	if parent.Valid {
+		c.ParentID = parent.Int64
+	}
+	c.IsEpic = epic == 1
 	c.Done = done == 1
 	if due.Valid {
 		c.DueOn = due.String
@@ -740,17 +804,18 @@ func columnBoard(ctx context.Context, tx *sql.Tx, columnID, userID int64) (int64
 
 func lockCard(ctx context.Context, tx *sql.Tx, cardID, userID int64) (store.Card, int64, error) {
 	row := tx.QueryRowContext(ctx, `
-		SELECT c.id, c.board_id, c.list_id, c.title, c.body_md, c.done, c.due_on, c.position, c.version,
+		SELECT c.id, c.board_id, c.list_id, c.parent_id, c.is_epic, c.title, c.body_md, c.done, c.due_on, c.position, c.version,
 			c.created_by, c.created_at, c.updated_at, m.role
 		FROM cards c
 		JOIN board_members m ON m.board_id = c.board_id AND m.user_id = ?
 		WHERE c.id = ?`, userID, cardID)
 	var c store.Card
-	var done int
+	var done, epic int
 	var due sql.NullString
+	var parent sql.NullInt64
 	var created, updated, role string
 	err := row.Scan(
-		&c.ID, &c.BoardID, &c.ListID, &c.Title, &c.BodyMD, &done, &due, &c.Position, &c.Version,
+		&c.ID, &c.BoardID, &c.ListID, &parent, &epic, &c.Title, &c.BodyMD, &done, &due, &c.Position, &c.Version,
 		&c.CreatedBy, &created, &updated, &role,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -762,6 +827,10 @@ func lockCard(ctx context.Context, tx *sql.Tx, cardID, userID int64) (store.Card
 	if role != "owner" && role != "editor" {
 		return store.Card{}, 0, store.ErrForbidden
 	}
+	if parent.Valid {
+		c.ParentID = parent.Int64
+	}
+	c.IsEpic = epic == 1
 	c.Done = done == 1
 	if due.Valid {
 		c.DueOn = due.String
@@ -964,12 +1033,7 @@ func (db *DB) ArchiveCard(ctx context.Context, actor store.Actor, cardID int64, 
 		if err := writeAudit(ctx, tx, actor, "archive_card", &card.ID); err != nil {
 			return err
 		}
-		card.Tags, err = tagsForCard(ctx, tx, card.ID)
-		if err != nil {
-			return err
-		}
-		card.Checklists, err = checklistsForCard(ctx, tx, card.ID)
-		if err != nil {
+		if err := hydrateCard(ctx, tx, &card); err != nil {
 			return err
 		}
 		out = card
@@ -1098,9 +1162,7 @@ func allowBoardAction(ctx context.Context, tx *sql.Tx, actor store.Actor, boardI
 }
 
 func loadCardRow(ctx context.Context, tx *sql.Tx, cardID int64) (store.Card, error) {
-	row := tx.QueryRowContext(ctx, `
-		SELECT id, board_id, list_id, title, body_md, done, due_on, position, version, created_by, created_at, updated_at
-		FROM cards WHERE id = ?`, cardID)
+	row := tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM cards WHERE id = ?`, cardID)
 	card, err := scanCard(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.Card{}, store.ErrNotFound
@@ -1108,9 +1170,48 @@ func loadCardRow(ctx context.Context, tx *sql.Tx, cardID int64) (store.Card, err
 	return card, err
 }
 
+func hydrateCard(ctx context.Context, q queryer, card *store.Card) error {
+	var err error
+	card.Tags, err = tagsForCard(ctx, q, card.ID)
+	if err != nil {
+		return err
+	}
+	card.Checklists, err = checklistsForCard(ctx, q, card.ID)
+	if err != nil {
+		return err
+	}
+	card.Fields, err = fieldsForCard(ctx, q, card.ID)
+	if err != nil {
+		return err
+	}
+	if card.IsEpic {
+		kids, done, total, err := childrenForCard(ctx, q, card.ID)
+		if err != nil {
+			return err
+		}
+		card.Children = kids
+		card.ChildDone = done
+		card.ChildTotal = total
+	} else if card.Children == nil {
+		card.Children = []store.EpicChild{}
+	}
+	return nil
+}
+
+func parentBoardID(ctx context.Context, tx *sql.Tx, parentID int64) int64 {
+	if parentID == 0 {
+		return 0
+	}
+	var boardID int64
+	if err := tx.QueryRowContext(ctx, `SELECT board_id FROM cards WHERE id = ?`, parentID).Scan(&boardID); err != nil {
+		return 0
+	}
+	return boardID
+}
+
 func loadArchivedCards(ctx context.Context, q queryer, boardID int64) ([]store.Card, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT id, board_id, list_id, title, body_md, done, due_on, position, version, created_by, created_at, updated_at
+		SELECT `+cardColumns+`
 		FROM cards WHERE board_id = ? AND archived = 1 ORDER BY updated_at, id`, boardID)
 	if err != nil {
 		return nil, err

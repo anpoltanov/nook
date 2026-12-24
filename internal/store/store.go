@@ -145,6 +145,9 @@ type Store interface {
 	CreateCard(ctx context.Context, actor Actor, in NewCard) (Card, int64, error)
 	UpdateCard(ctx context.Context, actor Actor, cardID int64, patch CardPatch) (Card, int64, error)
 	MoveCard(ctx context.Context, actor Actor, cardID, listID int64, beforeID *int64, version int64) (Card, int64, error)
+	// LinkCard sets or clears the epic parent. parentID nil or 0 clears it.
+	// A token may do it. The parent must be an epic. The child cannot be one.
+	LinkCard(ctx context.Context, actor Actor, cardID int64, parentID *int64) (Card, int64, error)
 
 	// ArchiveCard hides or restores a card. Editors and owners may do it.
 	// A token may not.
@@ -190,4 +193,11 @@ type Store interface {
 	// SearchBoard returns card ids on one board whose title, description, or comments match.
 	// ё and е are the same letter in the index. The caller must be a member.
 	SearchBoard(ctx context.Context, userID, boardID int64, query string) ([]int64, error)
+
+	// CreateField adds a custom field on a board. Editors and owners may do it, including with a token.
+	CreateField(ctx context.Context, actor Actor, boardID int64, name, kind string, options []string) (FieldDef, int64, error)
+	// UpdateField renames a field or replaces select options. A token may do it.
+	UpdateField(ctx context.Context, actor Actor, fieldID int64, name *string, options []string) (FieldDef, int64, error)
+	// DeleteField removes a definition and its values. A token may not.
+	DeleteField(ctx context.Context, actor Actor, fieldID int64) (boardID, version int64, err error)
 }
